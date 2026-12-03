@@ -37,4 +37,11 @@ data class ParsedPayment(
     val rawText: String = "",
     /** ISO 통화 코드. amount 는 이 통화의 최소 단위(원, 센트). */
     val currency: String = Money.KRW,
+    /** [CardTypes.CHECK] / [CardTypes.CREDIT], 알림에서 알 수 없으면 null */
+    val cardType: String? = null,
 )
+
+object CardTypes {
+    const val CHECK = "CHECK"
+    const val CREDIT = "CREDIT"
+}

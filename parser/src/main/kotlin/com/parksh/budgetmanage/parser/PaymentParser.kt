@@ -115,6 +115,7 @@ object PaymentParser {
             isFromCardIssuer = source?.isCardIssuer ?: false,
             rawText = text,
             currency = currency,
+            cardType = if (isWithdrawal) null else findCardType(text),
         )
     }
 
@@ -213,6 +214,13 @@ object PaymentParser {
         if (source != null && cleaned == source.displayName) return null
         if (cleaned.contains("페이") && cleaned.length <= 6) return null
         return cleaned.take(40)
+    }
+
+    /** "체크카드", "신용" 같은 말로 체크/신용을 구분한다. 없으면 null (결제수단 등록으로 정함). */
+    internal fun findCardType(text: String): String? = when {
+        text.contains("체크") -> CardTypes.CHECK
+        text.contains("신용") -> CardTypes.CREDIT
+        else -> null
     }
 
     internal fun findCard(text: String, source: SourceApps.Source?): String? {

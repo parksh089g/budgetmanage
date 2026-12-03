@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -154,8 +155,22 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
             else -> CategoryClassifier.classifyPayment(merchant, learned.value)
         }
 
-    fun save(tx: TransactionEntity) {
-        viewModelScope.launch { repository.save(tx); changed() }
+    fun save(tx: TransactionEntity, remember: Boolean = true) {
+        viewModelScope.launch { repository.save(tx, remember); changed() }
+    }
+
+    /** 결제수단(카드 이름)별 체크/신용 등록 현황. 등록 안 한 카드는 null */
+    val paymentMethods: StateFlow<Map<String, String?>> =
+        combine(repository.observeCardNames(), repository.observePaymentMethods()) { names, methods ->
+            val registered = methods.associate { it.cardName to it.cardType }
+            (names + registered.keys).distinct().sorted().associateWith { registered[it] }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    val recentTransactions: StateFlow<List<TransactionEntity>> = repository.observeRecent()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun setCardType(cardName: String, cardType: String?) {
+        viewModelScope.launch { repository.setCardType(cardName, cardType); changed() }
     }
 
     fun delete(tx: TransactionEntity) {

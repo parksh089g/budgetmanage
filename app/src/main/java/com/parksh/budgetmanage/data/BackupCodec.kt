@@ -8,6 +8,7 @@ data class BackupData(
     val transactions: List<TransactionEntity>,
     val learnedCategories: List<MerchantCategoryEntity>,
     val trustedPackages: Set<String>,
+    val paymentMethods: List<PaymentMethodEntity> = emptyList(),
 )
 
 /** 백업 파일(JSON)과 엑셀용 CSV 변환. 인터넷 없이 폰 안 파일로만 주고받는다. */
@@ -33,10 +34,18 @@ object BackupCodec {
                     .put("memo", t.memo)
                     .put("isAuto", t.isAuto)
                     .put("createdAt", t.createdAt)
+                    .put("cardType", t.cardType ?: JSONObject.NULL)
             )
         }
         val learned = JSONArray()
-        data.learnedCategories.forEach { learned.put(JSONObject().put("merchantKey", it.merchantKey).put("category", it.category)) }
+        data.learnedCategories.forEach {
+            learned.put(
+                JSONObject().put("merchantKey", it.merchantKey).put("category", it.category)
+                    .put("displayName", it.displayName ?: JSONObject.NULL)
+            )
+        }
+        val methods = JSONArray()
+        data.paymentMethods.forEach { methods.put(JSONObject().put("cardName", it.cardName).put("cardType", it.cardType ?: JSONObject.NULL)) }
         return JSONObject()
             .put("format", FORMAT)
             .put("version", VERSION)
@@ -44,6 +53,7 @@ object BackupCodec {
             .put("transactions", txs)
             .put("learnedCategories", learned)
             .put("trustedPackages", JSONArray(data.trustedPackages.toList()))
+            .put("paymentMethods", methods)
             .toString(2)
     }
 
@@ -67,23 +77,29 @@ object BackupCodec {
                 memo = o.optString("memo", ""),
                 isAuto = o.optBoolean("isAuto", false),
                 createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                cardType = o.optStringOrNull("cardType"),
             )
         }
         val learnedArr = root.optJSONArray("learnedCategories") ?: JSONArray()
         val learned = (0 until learnedArr.length()).map { i ->
             val o = learnedArr.getJSONObject(i)
-            MerchantCategoryEntity(o.getString("merchantKey"), o.getString("category"))
+            MerchantCategoryEntity(o.getString("merchantKey"), o.getString("category"), o.optStringOrNull("displayName"))
         }
         val trustedArr = root.optJSONArray("trustedPackages") ?: JSONArray()
         val trusted = (0 until trustedArr.length()).map { trustedArr.getString(it) }.toSet()
-        return BackupData(transactions, learned, trusted)
+        val methodsArr = root.optJSONArray("paymentMethods") ?: JSONArray()
+        val methods = (0 until methodsArr.length()).map { i ->
+            val o = methodsArr.getJSONObject(i)
+            PaymentMethodEntity(o.getString("cardName"), o.optStringOrNull("cardType"))
+        }
+        return BackupData(transactions, learned, trusted, methods)
     }
 
     private fun JSONObject.optStringOrNull(key: String): String? =
         if (isNull(key) || !has(key)) null else getString(key)
 
     fun toCsv(transactions: List<TransactionEntity>, formatDateTime: (Long) -> String): String {
-        val header = listOf("날짜", "구분", "금액", "통화", "가맹점", "카테고리", "결제수단", "메모", "자동기록")
+        val header = listOf("날짜", "구분", "금액", "통화", "가맹점", "카테고리", "결제수단", "체크/신용", "메모", "자동기록")
         val rows = transactions.sortedBy { it.occurredAt }.map { t ->
             listOf(
                 formatDateTime(t.occurredAt),
@@ -99,6 +115,11 @@ object BackupCodec {
                 t.merchant,
                 t.category,
                 t.cardName.orEmpty(),
+                when (t.cardType) {
+                    "CHECK" -> "체크"
+                    "CREDIT" -> "신용"
+                    else -> ""
+                },
                 t.memo,
                 if (t.isAuto) "Y" else "N",
             )

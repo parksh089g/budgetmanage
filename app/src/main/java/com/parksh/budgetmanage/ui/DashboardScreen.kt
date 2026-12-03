@@ -90,7 +90,7 @@ fun DashboardScreen(vm: BudgetViewModel, onEditSettings: () -> Unit) {
                 DashboardWidget.TREND -> TrendWidget(stats)
                 DashboardWidget.DAILY -> DailyWidget(stats)
                 DashboardWidget.TOP_MERCHANTS -> TopMerchantsWidget(stats)
-                DashboardWidget.PAYMENT_METHOD -> RankedListWidget("결제수단별 · ${stats.periodLabel}", stats.byMethod, stats.spend)
+                DashboardWidget.PAYMENT_METHOD -> PaymentMethodWidget(stats)
                 DashboardWidget.WEEKDAY -> WeekdayWidget(stats)
                 DashboardWidget.WITHDRAWAL -> WithdrawalWidget(stats)
                 DashboardWidget.OVERSEAS -> OverseasWidget(stats, rates)
@@ -386,6 +386,54 @@ private fun TopMerchantsWidget(stats: DashboardStats) {
                     }
                     Text(won(m.amount), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaymentMethodWidget(stats: DashboardStats) {
+    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        WidgetCard("결제수단별 · ${stats.periodLabel}") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatBox("체크카드", won(stats.checkSpend), Modifier.weight(1f))
+                StatBox("신용카드", won(stats.creditSpend), Modifier.weight(1f))
+                StatBox("그 외", won(stats.otherSpend), Modifier.weight(1f))
+            }
+            if (stats.otherSpend > 0) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "'그 외'는 페이·직접 입력이거나 체크/신용을 아직 정하지 않은 카드예요. ⚙️ 설정에서 카드별로 정할 수 있어요.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            RankedRows(stats.byMethod, stats.spend)
+        }
+    }
+}
+
+@Composable
+private fun RankedRows(rows: List<Pair<String, Long>>, total: Long) {
+    if (rows.isEmpty()) {
+        EmptyWidget(); return
+    }
+    val sum = total.coerceAtLeast(rows.sumOf { it.second }).coerceAtLeast(1)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        rows.take(6).forEach { (name, amount) ->
+            Column {
+                Row {
+                    Text(name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(won(amount), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.height(4.dp))
+                LinearProgressIndicator(
+                    progress = { (amount.toFloat() / sum).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                )
             }
         }
     }

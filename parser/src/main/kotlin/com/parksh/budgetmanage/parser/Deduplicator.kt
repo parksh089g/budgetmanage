@@ -28,6 +28,7 @@ object Deduplicator {
         return existing.copy(
             merchant = primary.merchant ?: secondary.merchant,
             cardName = primary.cardName ?: secondary.cardName,
+            cardType = primary.cardType ?: secondary.cardType,
             occurredAt = minOf(existing.occurredAt, incoming.occurredAt),
             isFromCardIssuer = existing.isFromCardIssuer || incoming.isFromCardIssuer,
         )
