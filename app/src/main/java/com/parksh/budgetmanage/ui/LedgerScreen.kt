@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.parksh.budgetmanage.data.TransactionEntity
 import com.parksh.budgetmanage.data.TxType
+import com.parksh.budgetmanage.parser.Money
 
 @Composable
 fun LedgerScreen(vm: BudgetViewModel, onEdit: (TransactionEntity) -> Unit) {
@@ -55,11 +56,13 @@ fun LedgerScreen(vm: BudgetViewModel, onEdit: (TransactionEntity) -> Unit) {
     val transactions by vm.transactions.collectAsStateWithLifecycle()
     val listenerEnabled = rememberListenerEnabled()
 
-    val expense = transactions.filter { it.type == TxType.EXPENSE }.sumOf { it.amount }
-    val refund = transactions.filter { it.type == TxType.REFUND }.sumOf { it.amount }
-    val income = transactions.filter { it.type == TxType.INCOME }.sumOf { it.amount }
-    val withdrawals = transactions.filter { it.type == TxType.WITHDRAWAL }
-    val byDay = transactions.groupBy { localDate(it.occurredAt) }
+    // 해외 결제(외화)는 단위가 달라 원화 합계와 목록에서 빼고 따로 보여 준다.
+    val (domestic, foreign) = transactions.partition { !Money.isForeign(it.currency) }
+    val expense = domestic.filter { it.type == TxType.EXPENSE }.sumOf { it.amount }
+    val refund = domestic.filter { it.type == TxType.REFUND }.sumOf { it.amount }
+    val income = domestic.filter { it.type == TxType.INCOME }.sumOf { it.amount }
+    val withdrawals = domestic.filter { it.type == TxType.WITHDRAWAL }
+    val byDay = domestic.groupBy { localDate(it.occurredAt) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -111,13 +114,34 @@ fun LedgerScreen(vm: BudgetViewModel, onEdit: (TransactionEntity) -> Unit) {
                 }
             }
         }
-        if (transactions.isEmpty()) {
+        if (domestic.isEmpty()) {
             item {
                 Text(
                     "이번 달 내역이 없어요.\n결제 알림이 오면 자동으로 기록되고, + 버튼으로 직접 추가할 수도 있어요.",
                     modifier = Modifier.padding(24.dp),
                     style = MaterialTheme.typography.bodyMedium,
                 )
+            }
+        }
+        if (foreign.isNotEmpty()) {
+            item(key = "foreign-summary") {
+                Card(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("해외 결제 (원화 합계 제외)", style = MaterialTheme.typography.labelLarge)
+                        foreign.groupBy { it.currency }.forEach { (currency, list) ->
+                            val net = list.sumOf {
+                                when (it.type) {
+                                    TxType.EXPENSE, TxType.WITHDRAWAL -> it.amount
+                                    else -> -it.amount
+                                }
+                            }
+                            Text(Money.format(net, currency), style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                }
+            }
+            items(foreign, key = { "f-${it.id}" }) { tx ->
+                TransactionRow(tx, onClick = { onEdit(tx) }, showDate = true)
             }
         }
         byDay.forEach { (date, list) ->
@@ -146,7 +170,7 @@ fun LedgerScreen(vm: BudgetViewModel, onEdit: (TransactionEntity) -> Unit) {
 }
 
 @Composable
-private fun TransactionRow(tx: TransactionEntity, onClick: () -> Unit) {
+private fun TransactionRow(tx: TransactionEntity, onClick: () -> Unit, showDate: Boolean = false) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -158,7 +182,7 @@ private fun TransactionRow(tx: TransactionEntity, onClick: () -> Unit) {
             Text(tx.merchant, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val details = buildList {
                 add(tx.category)
-                add(formatTime(tx.occurredAt))
+                add(if (showDate) formatDateTime(tx.occurredAt) else formatTime(tx.occurredAt))
                 tx.cardName?.let { add(it) }
                 if (tx.isAuto) add("자동")
                 if (tx.type != TxType.EXPENSE) add(typeLabel(tx.type))
@@ -173,7 +197,7 @@ private fun TransactionRow(tx: TransactionEntity, onClick: () -> Unit) {
         }
         Spacer(Modifier.width(12.dp))
         Text(
-            signedWon(tx.amount, tx.type),
+            signedMoney(tx.amount, tx.currency, tx.type),
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.SemiBold,
             color = when (tx.type) {

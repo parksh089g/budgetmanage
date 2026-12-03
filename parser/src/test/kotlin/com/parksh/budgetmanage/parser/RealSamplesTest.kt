@@ -63,4 +63,30 @@ class RealSamplesTest {
         assertEquals("보험", CategoryClassifier.classifyWithdrawal("삼성생명", ""))
         assertEquals("저축", CategoryClassifier.classifyWithdrawal("정기적금", ""))
     }
+
+    @Test
+    fun `트래블월렛 해외 결제 USD`() {
+        val raw = RawNotification(
+            "com.mobiletoong.travelwallet", "[승인] USD 30.00",
+            "PU store Nassau St\n12/04 04:05 | 트래블페이(4945)\n잔액 USD 242.47",
+            posted,
+        )
+        val p = PaymentParser.parse(raw)
+        assertNotNull(p)
+        assertEquals(PaymentType.APPROVAL, p.type)
+        assertEquals("USD", p.currency)
+        assertEquals(3_000, p.amount)
+        assertEquals("PU store Nassau St", p.merchant)
+        assertEquals("트래블페이(4945)", p.cardName)
+        assertEquals("USD 30.00", Money.format(p.amount, p.currency))
+    }
+
+    @Test
+    fun `외화 표기 여러 형태`() {
+        assertEquals(1250L to "EUR", PaymentParser.findForeignAmount("€12.50 승인"))
+        assertEquals(150000L to "USD", PaymentParser.findForeignAmount("US$1,500.00 결제"))
+        assertEquals(1200L to "JPY", PaymentParser.findForeignAmount("1,200 JPY 승인"))
+        assertEquals(null, PaymentParser.findForeignAmount("12,000원 결제"))
+        assertEquals("12,340원", Money.format(12340, Money.KRW))
+    }
 }

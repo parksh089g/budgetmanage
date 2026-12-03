@@ -33,4 +33,6 @@ data class ParsedPayment(
     val isFromCardIssuer: Boolean,
     /** 분류에 참고할 알림 원문 */
     val rawText: String = "",
+    /** ISO 통화 코드. amount 는 이 통화의 최소 단위(원, 센트). */
+    val currency: String = Money.KRW,
 )

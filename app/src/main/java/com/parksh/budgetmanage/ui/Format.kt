@@ -1,6 +1,7 @@
 package com.parksh.budgetmanage.ui
 
 import com.parksh.budgetmanage.data.TxType
+import com.parksh.budgetmanage.parser.Money
 import com.parksh.budgetmanage.parser.PaymentParser
 import java.text.NumberFormat
 import java.time.Instant
@@ -12,9 +13,9 @@ private val numberFormat = NumberFormat.getNumberInstance(Locale.KOREA)
 
 fun won(amount: Long): String = numberFormat.format(amount) + "원"
 
-fun signedWon(amount: Long, type: String): String = when (type) {
-    TxType.EXPENSE, TxType.WITHDRAWAL -> "-" + won(amount)
-    else -> "+" + won(amount)
+fun signedMoney(amount: Long, currency: String, type: String): String = when (type) {
+    TxType.EXPENSE, TxType.WITHDRAWAL -> "-" + Money.format(amount, currency)
+    else -> "+" + Money.format(amount, currency)
 }
 
 fun typeLabel(type: String): String = when (type) {

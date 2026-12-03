@@ -15,6 +15,7 @@ object Deduplicator {
 
     fun isDuplicate(existing: ParsedPayment, incoming: ParsedPayment): Boolean {
         if (existing.amount != incoming.amount) return false
+        if (existing.currency != incoming.currency) return false
         if (existing.type != incoming.type) return false
         if (abs(existing.occurredAt - incoming.occurredAt) > WINDOW_MS) return false
         return existing.sourcePackage != incoming.sourcePackage

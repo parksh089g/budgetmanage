@@ -109,13 +109,13 @@ class BudgetRepository(private val db: AppDatabase) {
         // 체크카드 결제 뒤에 같은 금액의 계좌 출금 알림이 오면 결제 한 건으로 본다.
         if (type == TxType.WITHDRAWAL) {
             val payment = txDao.findAutoNear(parsed.amount, TxType.EXPENSE, from, to)
-                .firstOrNull { it.sourcePackage != parsed.sourcePackage }
+                .firstOrNull { it.sourcePackage != parsed.sourcePackage && it.currency == parsed.currency }
             if (payment != null) return payment.id to false
         }
         // 반대로 출금 알림이 먼저 왔으면 그 출금을 지우고 결제로 기록한다.
         if (type == TxType.EXPENSE) {
             txDao.findAutoNear(parsed.amount, TxType.WITHDRAWAL, from, to)
-                .filter { it.sourcePackage != parsed.sourcePackage }
+                .filter { it.sourcePackage != parsed.sourcePackage && it.currency == parsed.currency }
                 .forEach { txDao.delete(it) }
         }
 
@@ -159,6 +159,7 @@ class BudgetRepository(private val db: AppDatabase) {
                 sourceName = parsed.sourceName,
                 occurredAt = parsed.occurredAt,
                 isAuto = true,
+                currency = parsed.currency,
             )
         )
         return id to true
@@ -191,6 +192,7 @@ class BudgetRepository(private val db: AppDatabase) {
         sourcePackage = sourcePackage.orEmpty(),
         sourceName = sourceName.orEmpty(),
         isFromCardIssuer = SourceApps.find(sourcePackage)?.isCardIssuer ?: false,
+        currency = currency,
     )
 
     companion object {

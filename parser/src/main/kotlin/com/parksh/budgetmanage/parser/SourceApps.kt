@@ -55,6 +55,9 @@ object SourceApps {
         Source("com.nonghyup", "NH농협", isCardIssuer = true),
         Source("com.ibk", "IBK기업은행", isCardIssuer = true),
         Source("com.bccard", "BC카드", isCardIssuer = true),
+        // 트래블월렛 (해외 결제, 외화)
+        Source("com.mobiletoong.travelwallet", "트래블월렛", isCardIssuer = true),
+        Source("travelwallet", "트래블월렛", isCardIssuer = true),
         Source("viva.republica.toss", "토스", isCardIssuer = false),
         Source("com.naverfin.payapp", "네이버페이", isCardIssuer = false),
     )

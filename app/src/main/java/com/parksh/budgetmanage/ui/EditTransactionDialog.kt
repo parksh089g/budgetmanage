@@ -41,6 +41,7 @@ import com.parksh.budgetmanage.data.TransactionEntity
 import com.parksh.budgetmanage.data.TxType
 import com.parksh.budgetmanage.data.UNKNOWN_MERCHANT
 import com.parksh.budgetmanage.parser.Categories
+import com.parksh.budgetmanage.parser.Money
 import com.parksh.budgetmanage.parser.PaymentParser
 import java.time.Instant
 import java.time.LocalDate
@@ -57,7 +58,10 @@ fun EditTransactionDialog(
     val context = LocalContext.current
     val isNew = initial.id == 0L
     var type by remember { mutableStateOf(initial.type) }
-    var amountText by remember { mutableStateOf(if (initial.amount > 0) initial.amount.toString() else "") }
+    var currency by remember { mutableStateOf(initial.currency) }
+    var amountText by remember {
+        mutableStateOf(if (initial.amount > 0) Money.toPlain(initial.amount, initial.currency) else "")
+    }
     var merchant by remember { mutableStateOf(initial.merchant.takeIf { it != UNKNOWN_MERCHANT }.orEmpty()) }
     var category by remember { mutableStateOf(initial.category) }
     var categoryTouched by remember { mutableStateOf(!isNew) }
@@ -65,7 +69,7 @@ fun EditTransactionDialog(
     var memo by remember { mutableStateOf(initial.memo) }
     var occurredAt by remember { mutableLongStateOf(initial.occurredAt) }
 
-    val amount = amountText.toLongOrNull() ?: 0L
+    val amount = Money.toMinor(amountText.ifBlank { "0" }, currency) ?: 0L
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
@@ -95,10 +99,28 @@ fun EditTransactionDialog(
 
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { v -> amountText = v.filter { it.isDigit() }.take(12) },
-                    label = { Text("금액 (원)") },
-                    supportingText = { if (amount > 0) Text(won(amount)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    onValueChange = { v ->
+                        val allowDot = Money.decimals(currency) > 0
+                        amountText = v.filter { it.isDigit() || (allowDot && it == '.') }.take(15)
+                    },
+                    label = { Text(if (currency == Money.KRW) "금액 (원)" else "금액 ($currency)") },
+                    supportingText = { if (amount > 0) Text(Money.format(amount, currency)) },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (Money.decimals(currency) > 0) KeyboardType.Decimal else KeyboardType.Number,
+                    ),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = currency,
+                    onValueChange = { v ->
+                        val code = v.filter { it.isLetter() }.uppercase().take(3)
+                        currency = code
+                        if (code.length == 3 && Money.decimals(code) == 0) amountText = amountText.substringBefore('.')
+                    },
+                    label = { Text("통화") },
+                    supportingText = { Text("원화는 KRW. 해외 결제(USD, JPY 등)는 원화 합계와 따로 모아 보여 줘요.") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -186,12 +208,13 @@ fun EditTransactionDialog(
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = onDismiss) { Text("취소") }
                     Button(
-                        enabled = amount > 0,
+                        enabled = amount > 0 && currency.length == 3,
                         onClick = {
                             onSave(
                                 initial.copy(
                                     type = type,
                                     amount = amount,
+                                    currency = currency,
                                     merchant = merchant.trim(),
                                     category = category,
                                     cardName = cardName.trim().ifBlank { null },

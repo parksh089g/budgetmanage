@@ -20,6 +20,13 @@ object PaymentParser {
     /** "12,340원", "12340 원", "₩12,340", "KRW 12,340" */
     private val AMOUNT = Regex("""(?:(?:₩|￦|KRW)\s?($NUM))|(?:($NUM)\s?원)""")
 
+    private const val FNUM = """[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?"""
+    private const val CODES = "USD|EUR|JPY|GBP|CNY|HKD|TWD|THB|VND|SGD|AUD|CAD|PHP|IDR|MYR|CHF|NZD|MXN"
+
+    /** "USD 30.00", "US$30", "€12.50", "30.00 USD" */
+    private val FOREIGN_AMOUNT = Regex("""(?:($CODES)\s?|(US\$|\$|€|£))($FNUM)|($FNUM)\s?($CODES)""")
+    private val SYMBOLS = mapOf("US$" to "USD", "$" to "USD", "€" to "EUR", "£" to "GBP")
+
     /** 금액 바로 앞에 이런 단어가 있으면 결제 금액이 아니다. */
     private val NON_PRICE_PREFIX = Regex("""누적|잔액|한도|남은|포인트|적립|캐시백|잔여|가능|총\s?사용""")
 
@@ -45,6 +52,7 @@ object PaymentParser {
             """\d{1,2}[/.\-]\d{1,2}(?:\s+\d{1,2}:\d{2})?""",
             """\d{1,2}:\d{2}""",
             """(?:₩|￦|KRW)\s?[0-9,]+""",
+            """(?:$CODES|US\$|\$|€|£)\s?[0-9,]+(?:\.[0-9]+)?""",
             """[0-9,]+\s?원""",
             """누적.*""",
             """잔액.*""",
@@ -67,6 +75,8 @@ object PaymentParser {
     // ---------- 카드 ----------
     private val CARD = Regex("""([가-힣A-Za-z]{1,10}\s?(?:체크|신용)?카드)\s?(?:\(([0-9*]{3,4})\))?""")
     private val BRACKET_TAG = Regex("""\[([^\]]+)]""")
+    /** "트래블페이(4945)" 처럼 카드 대신 페이 이름에 번호가 붙은 결제수단 */
+    private val PAY_CARD = Regex("""([가-힣A-Za-z]{1,10}페이)\((\d{4})\)""")
     private val GENERIC_CARD = setOf("카드", "체크카드", "신용카드")
 
     // ---------- 시각 ----------
@@ -83,7 +93,8 @@ object PaymentParser {
         // 승인/결제 문구 없이 '출금'만 있으면 결제가 아닌 계좌 출금으로 본다.
         val isWithdrawal = !isCancel && !isApproval && WITHDRAWAL.containsMatchIn(text)
         if (!isCancel && !isApproval && !isWithdrawal) return null
-        val amount = findAmount(text) ?: return null
+        // 외화 금액이 있으면 해외 결제로 본다. (원화 환산액이 같이 와도 외화가 실제 결제 금액)
+        val (amount, currency) = findForeignAmount(text) ?: findAmount(text)?.let { it to Money.KRW } ?: return null
 
         val type = when {
             isCancel -> PaymentType.CANCEL
@@ -100,6 +111,7 @@ object PaymentParser {
             sourceName = source?.displayName ?: raw.packageName,
             isFromCardIssuer = source?.isCardIssuer ?: false,
             rawText = text,
+            currency = currency,
         )
     }
 
@@ -125,6 +137,20 @@ object PaymentParser {
             val digits = (m.groups[1] ?: m.groups[2])?.value?.replace(",", "") ?: continue
             val value = digits.toLongOrNull() ?: continue
             if (value > 0) return value
+        }
+        return null
+    }
+
+    internal fun findForeignAmount(text: String): Pair<Long, String>? {
+        for (m in FOREIGN_AMOUNT.findAll(text)) {
+            val prefix = text.substring(maxOf(0, m.range.first - 8), m.range.first)
+            if (NON_PRICE_PREFIX.containsMatchIn(prefix)) continue
+            val g = m.groupValues
+            val currency = g[1].ifEmpty { SYMBOLS[g[2]] ?: g[5] }
+            val number = g[3].ifEmpty { g[4] }
+            if (currency.isEmpty() || number.isEmpty()) continue
+            val minor = Money.toMinor(number, currency) ?: continue
+            if (minor > 0) return minor to currency
         }
         return null
     }
@@ -172,6 +198,7 @@ object PaymentParser {
             val digits = m.groupValues[2]
             return if (digits.isNotEmpty()) "$name($digits)" else name
         }
+        PAY_CARD.find(text)?.let { return "${it.groupValues[1]}(${it.groupValues[2]})" }
         return if (source?.isCardIssuer == true) source.displayName else null
     }
 

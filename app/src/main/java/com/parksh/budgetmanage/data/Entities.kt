@@ -1,5 +1,6 @@
 package com.parksh.budgetmanage.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -30,6 +31,9 @@ data class TransactionEntity(
     /** 알림에서 자동으로 기록된 내역이면 true */
     val isAuto: Boolean,
     val createdAt: Long = System.currentTimeMillis(),
+    /** ISO 통화 코드. KRW 가 아니면 해외 결제로 따로 모아 보여 준다. amount 는 최소 단위(원, 센트). */
+    @ColumnInfo(defaultValue = "KRW")
+    val currency: String = "KRW",
 )
 
 object RawStatus {
