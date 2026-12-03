@@ -53,6 +53,7 @@ fun DashboardScreen(vm: BudgetViewModel, onEditSettings: () -> Unit) {
     val transactions by vm.dashboardTransactions.collectAsStateWithLifecycle()
     val today = LocalDate.now(PaymentParser.ZONE)
     val stats = remember(transactions, settings) { computeDashboardStats(transactions, settings, today) }
+    val rates by vm.exchangeRates.collectAsStateWithLifecycle()
     val visible = settings.widgets.filter { it.visible }.map { it.widget }
 
     LazyColumn(
@@ -92,7 +93,8 @@ fun DashboardScreen(vm: BudgetViewModel, onEditSettings: () -> Unit) {
                 DashboardWidget.PAYMENT_METHOD -> RankedListWidget("결제수단별 · ${stats.periodLabel}", stats.byMethod, stats.spend)
                 DashboardWidget.WEEKDAY -> WeekdayWidget(stats)
                 DashboardWidget.WITHDRAWAL -> WithdrawalWidget(stats)
-                DashboardWidget.OVERSEAS -> OverseasWidget(stats)
+                DashboardWidget.OVERSEAS -> OverseasWidget(stats, rates)
+                DashboardWidget.SUBSCRIPTIONS -> RecurringWidget(stats)
             }
         }
     }
@@ -457,7 +459,40 @@ private fun WithdrawalWidget(stats: DashboardStats) {
 }
 
 @Composable
-private fun OverseasWidget(stats: DashboardStats) {
+private fun RecurringWidget(stats: DashboardStats) {
+    WidgetCard("정기결제·구독 · 최근 6개월") {
+        if (stats.recurring.isEmpty()) {
+            Text(
+                "아직 매달 반복되는 결제가 없어요. 두 달 이상 기록이 쌓이면 보여 드려요.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return@WidgetCard
+        }
+        Text("매달 약 ${won(stats.recurring.sumOf { it.typicalAmount })}", style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            stats.recurring.take(8).forEach { r ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CategoryIcon(r.category, size = 34.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(r.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "${r.months}개월 · 최근 ${formatDay(r.lastDate)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(won(r.typicalAmount), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverseasWidget(stats: DashboardStats, rates: Map<String, Double>) {
     WidgetCard("해외 결제 · ${stats.periodLabel}") {
         if (stats.overseas.isEmpty()) {
             EmptyWidget(); return@WidgetCard
@@ -466,7 +501,16 @@ private fun OverseasWidget(stats: DashboardStats) {
             stats.overseas.forEach { (currency, amount) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("✈️ $currency", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    Text(Money.format(amount, currency), style = MaterialTheme.typography.titleSmall)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(Money.format(amount, currency), style = MaterialTheme.typography.titleSmall)
+                        rates[currency]?.let {
+                            Text(
+                                "≈ " + won(Money.toKrw(amount, currency, it)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
         }

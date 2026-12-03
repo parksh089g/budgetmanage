@@ -130,7 +130,7 @@ fun EditTransactionDialog(
                     // 종류
                     TypeSelector(selected = type) { t ->
                         type = t
-                        val options = Categories.forWithdrawal(t == TxType.WITHDRAWAL)
+                        val options = categoriesFor(t)
                         if (category !in options) category = suggestCategory(merchant, t)
                     }
 
@@ -181,7 +181,7 @@ fun EditTransactionDialog(
                             maxItemsInEachRow = 4,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Categories.forWithdrawal(type == TxType.WITHDRAWAL).forEach { c ->
+                            categoriesFor(type).forEach { c ->
                                 CategoryTile(
                                     category = c,
                                     selected = category == c,

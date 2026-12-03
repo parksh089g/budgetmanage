@@ -24,6 +24,13 @@ object Money {
             .longValueExact()
     }.getOrNull()
 
+    /** 사용자가 정한 환율(1단위당 원)로 원화 환산 */
+    fun toKrw(minor: Long, currency: String, rate: Double): Long =
+        BigDecimal.valueOf(minor, decimals(currency))
+            .multiply(BigDecimal.valueOf(rate))
+            .setScale(0, RoundingMode.HALF_UP)
+            .toLong()
+
     /** 입력칸에 보여 줄 숫자 (쉼표 없음). */
     fun toPlain(minor: Long, currency: String): String =
         BigDecimal.valueOf(minor, decimals(currency)).toPlainString()

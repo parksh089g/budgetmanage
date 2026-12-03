@@ -5,12 +5,22 @@ import com.parksh.budgetmanage.data.TransactionEntity
 import com.parksh.budgetmanage.data.TxType
 import com.parksh.budgetmanage.data.UNKNOWN_MERCHANT
 import com.parksh.budgetmanage.parser.Money
+import com.parksh.budgetmanage.parser.CategoryClassifier
 import java.time.DayOfWeek
+import kotlin.math.abs
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 
 data class MerchantStat(val name: String, val category: String, val amount: Long, val count: Int)
+
+data class RecurringStat(
+    val name: String,
+    val category: String,
+    val typicalAmount: Long,
+    val months: Int,
+    val lastDate: LocalDate,
+)
 
 data class DashboardStats(
     val periodLabel: String,
@@ -28,6 +38,7 @@ data class DashboardStats(
     val overseas: List<Pair<String, Long>>,
     val thisMonthSpend: Long,
     val daysLeftInMonth: Int,
+    val recurring: List<RecurringStat>,
 )
 
 /** 지출 합계에 들어가는 금액. 환불은 빼고, 출금은 설정에 따라, 해외 결제는 단위가 달라 제외. */
@@ -111,6 +122,22 @@ fun computeDashboardStats(all: List<TransactionEntity>, settings: DashboardSetti
     val thisMonthSpend = all.filter { YearMonth.from(localDate(it.occurredAt)) == thisMonth }
         .sumOf { spendValue(it, include) ?: 0L }
 
+    // 최근 6개월 동안 2달 이상, 한 달에 많아야 두 번, 비슷한 금액(±10%)으로 나간 결제·출금
+    val recurring = all
+        .filter { !Money.isForeign(it.currency) && (it.type == TxType.EXPENSE || it.type == TxType.WITHDRAWAL) }
+        .filter { it.merchant != UNKNOWN_MERCHANT }
+        .groupBy { CategoryClassifier.merchantKey(it.merchant) }
+        .mapNotNull { (_, list) ->
+            val months = list.map { YearMonth.from(localDate(it.occurredAt)) }.distinct()
+            if (months.size < 2 || list.size > months.size * 2) return@mapNotNull null
+            val median = list.map { it.amount }.sorted()[list.size / 2]
+            val similar = list.count { abs(it.amount - median) <= median / 10 }
+            if (similar * 2 < list.size) return@mapNotNull null
+            val latest = list.maxBy { it.occurredAt }
+            RecurringStat(latest.merchant, latest.category, median, months.size, localDate(latest.occurredAt))
+        }
+        .sortedByDescending { it.typicalAmount }
+
     return DashboardStats(
         periodLabel = settings.period.label,
         spend = spend,
@@ -127,6 +154,7 @@ fun computeDashboardStats(all: List<TransactionEntity>, settings: DashboardSetti
         overseas = overseas,
         thisMonthSpend = thisMonthSpend,
         daysLeftInMonth = thisMonth.lengthOfMonth() - today.dayOfMonth + 1,
+        recurring = recurring,
     )
 }
 

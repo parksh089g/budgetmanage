@@ -96,7 +96,6 @@ class PaymentParserTest {
 
     @Test
     fun `결제가 아닌 알림은 무시`() {
-        assertNull(PaymentParser.parse(raw("com.kjbank.smart", "광주은행", "급여 2,500,000원 입금되었습니다")))
         assertNull(PaymentParser.parse(raw("com.kjbank.smart", "광주은행", "12월 카드 결제예정금액 512,300원")))
         assertNull(PaymentParser.parse(raw("com.kakaopay.app", "카카오페이", "(광고) 5,000원 할인 쿠폰 도착")))
         assertNull(PaymentParser.parse(raw("com.samsung.android.spay", "삼성 월렛", "결제가 실패했습니다 3,000원")))
@@ -108,5 +107,15 @@ class PaymentParserTest {
         assertTrue(SourceApps.isTrusted(raw("com.kakao.talk", "카카오페이", "결제 완료 12,000원")))
         assertTrue(!SourceApps.isTrusted(raw("com.kakao.talk", "친구", "나 커피 5,000원 결제함")))
         assertTrue(!SourceApps.isTrusted(raw("com.some.shop", "쇼핑", "결제 완료 5,000원")))
+    }
+
+    @Test
+    fun `입금은 DEPOSIT 으로 구분`() {
+        val p = PaymentParser.parse(raw("com.kbstar.kbbank", "입금 2,500,000원", "박*후님 12/03 09:00 949002-**-***578\n(주)회사 급여입금 2,500,000 잔액3,109,652"))
+        assertNotNull(p)
+        assertEquals(PaymentType.DEPOSIT, p.type)
+        assertEquals(2_500_000, p.amount)
+        assertEquals("급여", CategoryClassifier.classifyIncome(p.merchant, p.rawText))
+        assertNull(PaymentParser.parse(raw("com.kbstar.kbbank", "알림", "입금 예정 금액 10,000원")))
     }
 }

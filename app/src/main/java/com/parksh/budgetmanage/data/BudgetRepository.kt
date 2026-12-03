@@ -52,6 +52,9 @@ class BudgetRepository(private val db: AppDatabase, private val prefs: AppPrefs)
         val trusted = SourceApps.isTrusted(raw) || raw.packageName in prefs.trustedPackages.value
         val parsed = PaymentParser.parse(raw, source)
 
+        // 입금은 설정에서 켰을 때만 수입으로 기록한다.
+        if (parsed?.type == PaymentType.DEPOSIT && !prefs.recordDeposits.value) return@withLock
+
         when {
             parsed == null -> {
                 // 등록된 앱인데 금액이 있는 알림은 나중에 규칙을 보강할 수 있게 남긴다.
@@ -135,6 +138,11 @@ class BudgetRepository(private val db: AppDatabase, private val prefs: AppPrefs)
 
     suspend fun delete(tx: TransactionEntity) = txDao.delete(tx)
 
+    /** 삭제 되돌리기: 같은 id 로 다시 넣는다. */
+    suspend fun restore(tx: TransactionEntity) {
+        txDao.insert(tx)
+    }
+
     private suspend fun learn(merchant: String, category: String) {
         if (merchant == UNKNOWN_MERCHANT) return
         val key = CategoryClassifier.merchantKey(merchant)
@@ -150,6 +158,7 @@ class BudgetRepository(private val db: AppDatabase, private val prefs: AppPrefs)
             PaymentType.CANCEL -> TxType.REFUND
             PaymentType.WITHDRAWAL -> TxType.WITHDRAWAL
             PaymentType.APPROVAL -> TxType.EXPENSE
+            PaymentType.DEPOSIT -> TxType.INCOME
         }
         val from = parsed.occurredAt - Deduplicator.WINDOW_MS
         val to = parsed.occurredAt + Deduplicator.WINDOW_MS
@@ -190,9 +199,11 @@ class BudgetRepository(private val db: AppDatabase, private val prefs: AppPrefs)
             return dup.id to false
         }
 
-        val merchant = parsed.merchant ?: UNKNOWN_MERCHANT
+        val merchant = parsed.merchant ?: if (type == TxType.INCOME) "입금" else UNKNOWN_MERCHANT
         val category = if (type == TxType.WITHDRAWAL) {
             CategoryClassifier.classifyWithdrawal(parsed.merchant, parsed.rawText, learnedMap())
+        } else if (type == TxType.INCOME) {
+            CategoryClassifier.classifyIncome(parsed.merchant, parsed.rawText, learnedMap())
         } else {
             CategoryClassifier.classifyPayment(parsed.merchant, learnedMap())
         }
@@ -232,6 +243,7 @@ class BudgetRepository(private val db: AppDatabase, private val prefs: AppPrefs)
         type = when (type) {
             TxType.REFUND -> PaymentType.CANCEL
             TxType.WITHDRAWAL -> PaymentType.WITHDRAWAL
+            TxType.INCOME -> PaymentType.DEPOSIT
             else -> PaymentType.APPROVAL
         },
         merchant = merchant.takeIf { it != UNKNOWN_MERCHANT },

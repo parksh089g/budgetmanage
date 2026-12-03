@@ -49,6 +49,7 @@ enum class DashboardWidget(val title: String, val description: String, val defau
     WEEKDAY("요일별", "요일별 지출 합계", false),
     WITHDRAWAL("출금 요약", "보험·적금·충전 등 결제가 아닌 출금", true),
     OVERSEAS("해외 결제", "외화 결제 통화별 합계", false),
+    SUBSCRIPTIONS("정기결제·구독", "매달 비슷한 금액이 나가는 결제·출금", true),
 }
 
 data class WidgetSetting(val widget: DashboardWidget, val visible: Boolean)

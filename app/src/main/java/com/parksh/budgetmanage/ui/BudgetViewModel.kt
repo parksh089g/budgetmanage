@@ -79,6 +79,16 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
 
     fun untrustApp(packageName: String) = repository.untrustApp(packageName)
 
+    val recordDeposits: StateFlow<Boolean> = prefs.recordDeposits
+    fun setRecordDeposits(value: Boolean) = prefs.setRecordDeposits(value)
+
+    val exchangeRates: StateFlow<Map<String, Double>> = prefs.exchangeRates
+    fun setRate(currency: String, rate: Double?) = prefs.setRate(currency, rate)
+
+    fun restore(tx: TransactionEntity) {
+        viewModelScope.launch { repository.restore(tx) }
+    }
+
     private val resolver get() = getApplication<Application>().contentResolver
 
     fun exportBackup(uri: Uri, onResult: (String) -> Unit) {
@@ -127,8 +137,11 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
     fun nextMonth() = _month.update { it.plusMonths(1) }
 
     fun suggestCategory(merchant: String, type: String): String =
-        if (type == TxType.WITHDRAWAL) CategoryClassifier.classifyWithdrawal(merchant, "", learned.value)
-        else CategoryClassifier.classifyPayment(merchant, learned.value)
+        when (type) {
+            TxType.WITHDRAWAL -> CategoryClassifier.classifyWithdrawal(merchant, "", learned.value)
+            TxType.INCOME -> CategoryClassifier.classifyIncome(merchant, "", learned.value)
+            else -> CategoryClassifier.classifyPayment(merchant, learned.value)
+        }
 
     fun save(tx: TransactionEntity) {
         viewModelScope.launch { repository.save(tx) }

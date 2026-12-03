@@ -18,6 +18,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items as lazyItems
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -76,6 +84,10 @@ fun LedgerScreen(vm: BudgetViewModel, onEdit: (TransactionEntity) -> Unit) {
     val transactions by vm.transactions.collectAsStateWithLifecycle()
     val listenerEnabled = rememberListenerEnabled()
     var tab by rememberSaveable { mutableStateOf(LedgerTab.SPENDING) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var categoryFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(tab) { categoryFilter = null }
+    val rates by vm.exchangeRates.collectAsStateWithLifecycle()
 
     // 해외 결제(외화)는 단위가 달라 원화 합계에서 빼고, 출금은 결제가 아니라서 지출에서 뺀다.
     val (domestic, foreign) = transactions.partition { !Money.isForeign(it.currency) }
@@ -87,11 +99,17 @@ fun LedgerScreen(vm: BudgetViewModel, onEdit: (TransactionEntity) -> Unit) {
     val income = spending.filter { it.type == TxType.INCOME }.sumOf { it.amount }
     val withdrawalTotal = withdrawals.sumOf { it.amount }
 
-    val shown = when (tab) {
+    val base = when (tab) {
         LedgerTab.SPENDING -> spending
         LedgerTab.WITHDRAWAL -> withdrawals
         LedgerTab.OVERSEAS -> foreign
     }
+    val q = query.trim()
+    val shown = base.filter { tx ->
+        (categoryFilter == null || tx.category == categoryFilter) &&
+            (q.isEmpty() || listOf(tx.merchant, tx.memo, tx.cardName.orEmpty(), tx.category).any { it.contains(q, ignoreCase = true) })
+    }
+    val categoriesInTab = base.groupBy { it.category }.entries.sortedByDescending { e -> e.value.sumOf { it.amount } }.map { it.key }
     val byDay = shown.groupBy { localDate(it.occurredAt) }
 
     LazyColumn(
@@ -146,11 +164,71 @@ fun LedgerScreen(vm: BudgetViewModel, onEdit: (TransactionEntity) -> Unit) {
                 }
             }
             LedgerTab.OVERSEAS -> item {
-                InfoBanner("해외에서 외화로 결제한 내역이에요. 단위가 달라 원화 합계와 따로 모아 보여 줘요.")
+                val approx = approxKrwTotal(foreign, rates)
+                InfoBanner(
+                    "해외에서 외화로 결제한 내역이에요. 단위가 달라 원화 합계와 따로 모아 보여 줘요." +
+                        when {
+                            foreign.isEmpty() -> ""
+                            approx != null -> "\n원화로 약 ${won(approx)} (설정의 환율 기준)"
+                            else -> "\n오른쪽 위 [설정]에서 환율을 넣으면 원화로 환산해 보여 줘요."
+                        }
+                )
             }
         }
-        if (shown.isEmpty()) {
+        if (base.isNotEmpty()) {
+            item {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("가맹점·메모·결제수단 검색") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, contentDescription = "지우기") }
+                        }
+                    },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (categoriesInTab.size > 1) {
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            FilterChip(
+                                selected = categoryFilter == null,
+                                onClick = { categoryFilter = null },
+                                label = { Text("전체") },
+                            )
+                        }
+                        lazyItems(categoriesInTab) { c ->
+                            FilterChip(
+                                selected = categoryFilter == c,
+                                onClick = { categoryFilter = if (categoryFilter == c) null else c },
+                                label = { Text("${categoryStyle(c).emoji} $c") },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (base.isEmpty()) {
             item { EmptyState(tab) }
+        } else if (shown.isEmpty()) {
+            item {
+                Text(
+                    "조건에 맞는 내역이 없어요",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(24.dp),
+                )
+            }
         }
         byDay.forEach { (date, list) ->
             item(key = "day-$date-${tab.name}") {
@@ -179,12 +257,27 @@ fun LedgerScreen(vm: BudgetViewModel, onEdit: (TransactionEntity) -> Unit) {
                                     color = MaterialTheme.colorScheme.outlineVariant,
                                 )
                             }
-                            TransactionRow(tx, onClick = { onEdit(tx) })
+                            TransactionRow(
+                                tx,
+                                onClick = { onEdit(tx) },
+                                approxKrw = rates[tx.currency]
+                                    ?.takeIf { Money.isForeign(tx.currency) }
+                                    ?.let { "≈ " + won(Money.toKrw(tx.amount, tx.currency, it)) },
+                            )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/** 모든 통화에 환율이 있을 때만 원화 합계를 낸다. */
+fun approxKrwTotal(foreign: List<TransactionEntity>, rates: Map<String, Double>): Long? {
+    if (foreign.isEmpty() || foreign.any { rates[it.currency] == null }) return null
+    return foreign.sumOf {
+        val krw = Money.toKrw(it.amount, it.currency, rates.getValue(it.currency))
+        if (it.type == TxType.REFUND || it.type == TxType.INCOME) -krw else krw
     }
 }
 
@@ -359,7 +452,7 @@ private fun CategoryBreakdown(title: String, items: List<TransactionEntity>) {
 }
 
 @Composable
-private fun TransactionRow(tx: TransactionEntity, onClick: () -> Unit) {
+private fun TransactionRow(tx: TransactionEntity, onClick: () -> Unit, approxKrw: String? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -402,7 +495,9 @@ private fun TransactionRow(tx: TransactionEntity, onClick: () -> Unit) {
                     else -> MaterialTheme.colorScheme.onSurface
                 },
             )
-            if (tx.type == TxType.REFUND || tx.type == TxType.INCOME || tx.memo.isNotBlank()) {
+            if (approxKrw != null) {
+                Text(approxKrw, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else if (tx.type == TxType.REFUND || tx.type == TxType.INCOME || tx.memo.isNotBlank()) {
                 Text(
                     if (tx.type == TxType.EXPENSE || tx.type == TxType.WITHDRAWAL) tx.memo else typeLabel(tx.type),
                     style = MaterialTheme.typography.labelSmall,

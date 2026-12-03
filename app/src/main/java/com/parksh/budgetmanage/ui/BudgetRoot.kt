@@ -29,6 +29,22 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Switch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.input.KeyboardType
+import com.parksh.budgetmanage.parser.Money
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -56,6 +72,11 @@ fun BudgetRoot(vm: BudgetViewModel) {
     var editing by remember { mutableStateOf<TransactionEntity?>(null) }
     var editingDashboard by remember { mutableStateOf(false) }
     var showBackup by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val recordDeposits by vm.recordDeposits.collectAsStateWithLifecycle()
+    val rates by vm.exchangeRates.collectAsStateWithLifecycle()
+    val monthTransactions by vm.transactions.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val trusted by vm.trustedPackages.collectAsStateWithLifecycle()
     val lastConnected by vm.listenerLastConnected.collectAsStateWithLifecycle()
@@ -81,7 +102,7 @@ fun BudgetRoot(vm: BudgetViewModel) {
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 actions = {
                     if (tab == Tab.LEDGER) {
-                        TextButton(onClick = { showBackup = true }) { Text("백업") }
+                        TextButton(onClick = { showBackup = true }) { Text("⚙️ 설정") }
                     }
                     if (tab == Tab.LOG) {
                         TextButton(onClick = {
@@ -117,6 +138,7 @@ fun BudgetRoot(vm: BudgetViewModel) {
             }
         },
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Box(Modifier.padding(padding)) {
             when (tab) {
@@ -135,14 +157,59 @@ fun BudgetRoot(vm: BudgetViewModel) {
     }
 
     if (showBackup) {
+        val currencies = (listOf("USD", "JPY", "EUR") + rates.keys +
+            monthTransactions.map { it.currency }.filter { Money.isForeign(it) }).distinct()
         AlertDialog(
             onDismissRequest = { showBackup = false },
-            title = { Text("백업 · 내보내기") },
+            title = { Text("설정") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("기록", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("입금을 수입으로 기록", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "급여 같은 입금 알림을 수입으로 남겨요. 내 계좌끼리 옮긴 돈도 입금으로 잡힐 수 있어요.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = recordDeposits, onCheckedChange = vm::setRecordDeposits)
+                    }
+
+                    HorizontalDivider()
+                    Text("해외 결제 환율 (1단위당 원)", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "직접 넣은 환율로만 원화를 어림해 보여 줘요. 인터넷으로 환율을 가져오지 않아요.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    currencies.forEach { c ->
+                        var text by remember(c) { mutableStateOf(rates[c]?.let { r -> if (r % 1.0 == 0.0) r.toLong().toString() else r.toString() }.orEmpty()) }
+                        OutlinedTextField(
+                            value = text,
+                            onValueChange = { v ->
+                                text = v.filter { it.isDigit() || it == '.' }.take(10)
+                                vm.setRate(c, text.toDoubleOrNull())
+                            },
+                            label = { Text(c) },
+                            placeholder = { Text(if (c == "JPY") "예: 9.3" else "예: 1400") },
+                            suffix = { Text("원") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    HorizontalDivider()
+                    Text("백업", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                     Text(
                         "파일은 폰 저장공간(또는 고른 위치)에만 저장돼요. 폰을 바꾸거나 앱을 다시 설치할 때 백업 파일을 옮겨서 불러오면 돼요.",
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     FilledTonalButton(
                         onClick = { showBackup = false; saveBackup.launch("가계부_백업_$today.json") },
@@ -177,7 +244,18 @@ fun BudgetRoot(vm: BudgetViewModel) {
             suggestCategory = vm::suggestCategory,
             onDismiss = { editing = null },
             onSave = { vm.save(it); editing = null },
-            onDelete = { vm.delete(it); editing = null },
+            onDelete = { tx ->
+                vm.delete(tx)
+                editing = null
+                scope.launch {
+                    val result = snackbar.showSnackbar(
+                        "'${tx.merchant}' 내역을 삭제했어요",
+                        actionLabel = "되돌리기",
+                        duration = SnackbarDuration.Short,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) vm.restore(tx)
+                }
+            },
         )
     }
 }

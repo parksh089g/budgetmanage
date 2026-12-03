@@ -32,6 +32,11 @@ fun categoryStyle(category: String): CategoryStyle = when (category) {
     "정기출금" -> CategoryStyle("🔁", Color(0xFFADB5BD))
     "페이충전" -> CategoryStyle("💳", Color(0xFFFCC419))
     "이체" -> CategoryStyle("💸", Color(0xFF66D9E8))
+    "급여" -> CategoryStyle("💰", Color(0xFF51CF66))
+    "용돈" -> CategoryStyle("🎁", Color(0xFFFF922B))
+    "이자" -> CategoryStyle("🏦", Color(0xFF339AF0))
+    "환급" -> CategoryStyle("↩️", Color(0xFF20C997))
+    "기타수입" -> CategoryStyle("➕", Color(0xFF94D82D))
     else -> CategoryStyle("📌", Color(0xFFADB5BD))
 }
 

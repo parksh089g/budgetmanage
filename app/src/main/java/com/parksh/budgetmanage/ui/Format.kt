@@ -2,6 +2,7 @@ package com.parksh.budgetmanage.ui
 
 import com.parksh.budgetmanage.data.TxType
 import com.parksh.budgetmanage.parser.Money
+import com.parksh.budgetmanage.parser.Categories
 import com.parksh.budgetmanage.parser.PaymentParser
 import java.text.NumberFormat
 import java.time.Instant
@@ -16,6 +17,13 @@ fun won(amount: Long): String = numberFormat.format(amount) + "원"
 fun signedMoney(amount: Long, currency: String, type: String): String = when (type) {
     TxType.EXPENSE, TxType.WITHDRAWAL -> "-" + Money.format(amount, currency)
     else -> "+" + Money.format(amount, currency)
+}
+
+/** 종류별로 고를 수 있는 카테고리 */
+fun categoriesFor(type: String): List<String> = when (type) {
+    TxType.WITHDRAWAL -> Categories.withdrawal
+    TxType.INCOME -> Categories.income
+    else -> Categories.all
 }
 
 fun typeLabel(type: String): String = when (type) {

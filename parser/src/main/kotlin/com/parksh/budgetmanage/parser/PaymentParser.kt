@@ -32,6 +32,8 @@ object PaymentParser {
 
     private val CANCEL = Regex("""취소|환불""")
     private val WITHDRAWAL = Regex("""출금""")
+    private val DEPOSIT = Regex("""입금""")
+    private val DEPOSIT_EXCLUDE = Regex("""입금\s?예정|광고|이벤트|쿠폰|혜택|실패|오류|요청|대기""")
     private val APPROVAL = Regex("""승인|결제|사용|지불|이용""")
 
     /** 결제가 아니거나 아직 완료되지 않은 알림. */
@@ -87,6 +89,7 @@ object PaymentParser {
     /** 결제 알림이 아니면 null. */
     fun parse(raw: RawNotification, source: SourceApps.Source? = SourceApps.find(raw.packageName)): ParsedPayment? {
         val text = normalize(raw.fullText)
+        parseDeposit(text, raw, source)?.let { return it }
         if (EXCLUDE.containsMatchIn(text)) return null
         val isCancel = CANCEL.containsMatchIn(text)
         val isApproval = APPROVAL.containsMatchIn(text)
@@ -114,6 +117,32 @@ object PaymentParser {
             currency = currency,
         )
     }
+
+    /** 결제·출금 문구 없이 '입금'만 있는 계좌 알림. 기록 여부는 앱 설정에서 정한다. */
+    private fun parseDeposit(text: String, raw: RawNotification, source: SourceApps.Source?): ParsedPayment? {
+        if (!DEPOSIT.containsMatchIn(text)) return null
+        if (APPROVAL.containsMatchIn(text) || CANCEL.containsMatchIn(text) || WITHDRAWAL.containsMatchIn(text)) return null
+        if (DEPOSIT_EXCLUDE.containsMatchIn(text)) return null
+        val amount = findAmount(text) ?: return null
+        return ParsedPayment(
+            amount = amount,
+            type = PaymentType.DEPOSIT,
+            merchant = findCounterparty(text, DEPOSIT_COUNTERPARTY),
+            cardName = source?.let { "${it.displayName} 계좌" },
+            occurredAt = findTime(text, raw.postedAt),
+            sourcePackage = raw.packageName,
+            sourceName = source?.displayName ?: raw.packageName,
+            isFromCardIssuer = source?.isCardIssuer ?: false,
+            rawText = text,
+        )
+    }
+
+    private val DEPOSIT_COUNTERPARTY = Regex("""(?m)([^\s\d:()\[\]▶][^\s()\[\]▶]*)\s+[A-Za-z]{0,5}입금""")
+
+    private fun findCounterparty(text: String, regex: Regex): String? =
+        regex.findAll(text)
+            .map { it.groupValues[1].trim() }
+            .firstOrNull { name -> name.any { it in '가'..'힣' || it.isLetter() } && !name.endsWith("님") }
 
     /** "카카오페이 FBS출금" → 카카오페이, "12월분 004회차" → 정기출금 12월분 004회차 */
     private val WITHDRAWAL_COUNTERPARTY = Regex("""(?m)([^\s\d:()\[\]▶][^\s()\[\]▶]*)\s+[A-Za-z]{0,5}출금""")

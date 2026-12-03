@@ -9,6 +9,10 @@ object Categories {
     val withdrawal = listOf("보험", "저축", "정기출금", "페이충전", "이체", "기타출금")
 
     fun forWithdrawal(isWithdrawal: Boolean) = if (isWithdrawal) withdrawal else all
+
+    /** 수입(입금)용 카테고리 */
+    const val INCOME_DEFAULT = "기타수입"
+    val income = listOf("급여", "용돈", "이자", "환급", "기타수입")
 }
 
 /**
@@ -54,6 +58,22 @@ object CategoryClassifier {
             if (keywords.any { key.contains(it.lowercase().replace(" ", "")) }) return category
         }
         return Categories.DEFAULT
+    }
+
+    /** 입금(수입) 분류 */
+    fun classifyIncome(description: String?, fullText: String = "", learned: Map<String, String> = emptyMap()): String {
+        if (!description.isNullOrBlank()) {
+            val fromLearned = classify(description, learned.filterValues { it in Categories.income })
+            if (fromLearned in Categories.income) return fromLearned
+        }
+        val key = merchantKey((description ?: "") + " " + fullText)
+        return when {
+            listOf("급여", "월급", "상여", "급료").any { key.contains(it) } -> "급여"
+            key.contains("이자") -> "이자"
+            listOf("환급", "환불").any { key.contains(it) } -> "환급"
+            listOf("용돈").any { key.contains(it) } -> "용돈"
+            else -> Categories.INCOME_DEFAULT
+        }
     }
 
     /** 결제 내역 분류. 출금용으로 배운 기록은 쓰지 않는다. */
