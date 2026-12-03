@@ -8,6 +8,8 @@ object TxType {
     const val EXPENSE = "EXPENSE"
     const val REFUND = "REFUND"
     const val INCOME = "INCOME"
+    /** 결제가 아닌 계좌 출금 (보험·적금·페이 충전·이체). 지출 합계에 넣지 않는다. */
+    const val WITHDRAWAL = "WITHDRAWAL"
 }
 
 const val UNKNOWN_MERCHANT = "알 수 없음"

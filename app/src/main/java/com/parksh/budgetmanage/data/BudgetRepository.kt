@@ -98,17 +98,36 @@ class BudgetRepository(private val db: AppDatabase) {
 
     /** 중복이면 기존 내역에 합치고 (id, false), 새 결제면 추가하고 (id, true). */
     private suspend fun record(parsed: ParsedPayment): Pair<Long, Boolean> {
-        val type = if (parsed.type == PaymentType.CANCEL) TxType.REFUND else TxType.EXPENSE
-        val near = txDao.findAutoNear(
-            parsed.amount, type,
-            parsed.occurredAt - Deduplicator.WINDOW_MS, parsed.occurredAt + Deduplicator.WINDOW_MS,
-        )
+        val type = when (parsed.type) {
+            PaymentType.CANCEL -> TxType.REFUND
+            PaymentType.WITHDRAWAL -> TxType.WITHDRAWAL
+            PaymentType.APPROVAL -> TxType.EXPENSE
+        }
+        val from = parsed.occurredAt - Deduplicator.WINDOW_MS
+        val to = parsed.occurredAt + Deduplicator.WINDOW_MS
+
+        // 체크카드 결제 뒤에 같은 금액의 계좌 출금 알림이 오면 결제 한 건으로 본다.
+        if (type == TxType.WITHDRAWAL) {
+            val payment = txDao.findAutoNear(parsed.amount, TxType.EXPENSE, from, to)
+                .firstOrNull { it.sourcePackage != parsed.sourcePackage }
+            if (payment != null) return payment.id to false
+        }
+        // 반대로 출금 알림이 먼저 왔으면 그 출금을 지우고 결제로 기록한다.
+        if (type == TxType.EXPENSE) {
+            txDao.findAutoNear(parsed.amount, TxType.WITHDRAWAL, from, to)
+                .filter { it.sourcePackage != parsed.sourcePackage }
+                .forEach { txDao.delete(it) }
+        }
+
+        val near = txDao.findAutoNear(parsed.amount, type, from, to)
         val dup = near.firstOrNull { Deduplicator.isDuplicate(it.toParsed(), parsed) }
         if (dup != null) {
             val merged = Deduplicator.merge(dup.toParsed(), parsed)
             val merchant = merged.merchant ?: UNKNOWN_MERCHANT
-            val category = if (merchant != dup.merchant && dup.category == CategoryClassifier.classify(dup.merchant, learnedMap())) {
-                CategoryClassifier.classify(merchant, learnedMap())
+            val category = if (type != TxType.WITHDRAWAL && merchant != dup.merchant &&
+                dup.category == CategoryClassifier.classifyPayment(dup.merchant, learnedMap())
+            ) {
+                CategoryClassifier.classifyPayment(merchant, learnedMap())
             } else {
                 dup.category
             }
@@ -124,12 +143,17 @@ class BudgetRepository(private val db: AppDatabase) {
         }
 
         val merchant = parsed.merchant ?: UNKNOWN_MERCHANT
+        val category = if (type == TxType.WITHDRAWAL) {
+            CategoryClassifier.classifyWithdrawal(parsed.merchant, parsed.rawText, learnedMap())
+        } else {
+            CategoryClassifier.classifyPayment(parsed.merchant, learnedMap())
+        }
         val id = txDao.insert(
             TransactionEntity(
                 amount = parsed.amount,
                 type = type,
                 merchant = merchant,
-                category = CategoryClassifier.classify(parsed.merchant, learnedMap()),
+                category = category,
                 cardName = parsed.cardName,
                 sourcePackage = parsed.sourcePackage,
                 sourceName = parsed.sourceName,
@@ -156,7 +180,11 @@ class BudgetRepository(private val db: AppDatabase) {
 
     private fun TransactionEntity.toParsed() = ParsedPayment(
         amount = amount,
-        type = if (type == TxType.REFUND) PaymentType.CANCEL else PaymentType.APPROVAL,
+        type = when (type) {
+            TxType.REFUND -> PaymentType.CANCEL
+            TxType.WITHDRAWAL -> PaymentType.WITHDRAWAL
+            else -> PaymentType.APPROVAL
+        },
         merchant = merchant.takeIf { it != UNKNOWN_MERCHANT },
         cardName = cardName,
         occurredAt = occurredAt,

@@ -3,6 +3,12 @@ package com.parksh.budgetmanage.parser
 object Categories {
     const val DEFAULT = "기타"
     val all = listOf("식비", "카페", "편의점", "마트", "배달", "교통", "쇼핑", "생활", "의료", "문화", "통신", "기타")
+
+    /** 결제가 아닌 계좌 출금용 카테고리. 지출 합계에 넣지 않는다. */
+    const val WITHDRAWAL_DEFAULT = "기타출금"
+    val withdrawal = listOf("보험", "저축", "정기출금", "페이충전", "이체", "기타출금")
+
+    fun forWithdrawal(isWithdrawal: Boolean) = if (isWithdrawal) withdrawal else all
 }
 
 /**
@@ -13,7 +19,7 @@ object Categories {
 object CategoryClassifier {
 
     private val rules: List<Pair<String, List<String>>> = listOf(
-        "배달" to listOf("배달의민족", "배민", "요기요", "쿠팡이츠", "땡겨요"),
+        "배달" to listOf("배달의민족", "배민", "우아한형제들", "요기요", "쿠팡이츠", "땡겨요"),
         "카페" to listOf("스타벅스", "starbucks", "이디야", "투썸", "메가커피", "메가엠지씨", "컴포즈", "빽다방", "폴바셋", "할리스", "커피", "카페", "coffee", "cafe", "공차", "베이커리", "파리바게뜨", "뚜레쥬르"),
         "편의점" to listOf("gs25", "cu", "씨유", "세븐일레븐", "7-eleven", "이마트24", "미니스톱", "편의점"),
         "마트" to listOf("이마트", "홈플러스", "롯데마트", "코스트코", "하나로마트", "노브랜드", "마트", "식자재"),
@@ -46,5 +52,29 @@ object CategoryClassifier {
             if (keywords.any { key.contains(it.lowercase().replace(" ", "")) }) return category
         }
         return Categories.DEFAULT
+    }
+
+    /** 결제 내역 분류. 출금용으로 배운 기록은 쓰지 않는다. */
+    fun classifyPayment(merchant: String?, learned: Map<String, String> = emptyMap()): String =
+        classify(merchant, learned.filterValues { it in Categories.all })
+
+    private val withdrawalRules: List<Pair<String, List<String>>> = listOf(
+        "보험" to listOf("보험", "생명", "화재", "손해", "라이나", "메리츠", "db손보", "현대해상", "kb손보"),
+        "저축" to listOf("적금", "예금", "저축", "청약", "펀드", "증권", "투자", "isa", "연금"),
+        "페이충전" to listOf("카카오페이", "네이버페이", "토스", "페이코", "페이", "충전"),
+        "정기출금" to listOf("회차", "월분", "자동이체", "cms"),
+    )
+
+    /** 계좌 출금의 카테고리. 사용자가 고친 기록이 출금 카테고리면 그것을 쓴다. */
+    fun classifyWithdrawal(description: String?, fullText: String = "", learned: Map<String, String> = emptyMap()): String {
+        if (!description.isNullOrBlank()) {
+            val fromLearned = classify(description, learned.filterValues { it in Categories.withdrawal })
+            if (fromLearned in Categories.withdrawal) return fromLearned
+        }
+        val key = merchantKey((description ?: "") + " " + fullText)
+        for ((category, keywords) in withdrawalRules) {
+            if (keywords.any { key.contains(it) }) return category
+        }
+        return if (description.isNullOrBlank()) Categories.WITHDRAWAL_DEFAULT else "이체"
     }
 }

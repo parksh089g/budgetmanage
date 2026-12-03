@@ -58,6 +58,7 @@ fun LedgerScreen(vm: BudgetViewModel, onEdit: (TransactionEntity) -> Unit) {
     val expense = transactions.filter { it.type == TxType.EXPENSE }.sumOf { it.amount }
     val refund = transactions.filter { it.type == TxType.REFUND }.sumOf { it.amount }
     val income = transactions.filter { it.type == TxType.INCOME }.sumOf { it.amount }
+    val withdrawals = transactions.filter { it.type == TxType.WITHDRAWAL }
     val byDay = transactions.groupBy { localDate(it.occurredAt) }
 
     LazyColumn(
@@ -96,6 +97,17 @@ fun LedgerScreen(vm: BudgetViewModel, onEdit: (TransactionEntity) -> Unit) {
                         "결제 ${won(expense)} · 환불 ${won(refund)} · 수입 ${won(income)}",
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    if (withdrawals.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text("결제가 아닌 출금 (지출 합계 제외)", style = MaterialTheme.typography.labelLarge)
+                        Text(won(withdrawals.sumOf { it.amount }), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            withdrawals.groupBy { it.category }
+                                .map { (c, l) -> "$c ${won(l.sumOf { it.amount })}" }
+                                .joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
             }
         }
@@ -164,7 +176,11 @@ private fun TransactionRow(tx: TransactionEntity, onClick: () -> Unit) {
             signedWon(tx.amount, tx.type),
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.SemiBold,
-            color = if (tx.type == TxType.EXPENSE) ExpenseColor else IncomeColor,
+            color = when (tx.type) {
+                TxType.EXPENSE -> ExpenseColor
+                TxType.WITHDRAWAL -> MaterialTheme.colorScheme.onSurfaceVariant
+                else -> IncomeColor
+            },
         )
     }
 }

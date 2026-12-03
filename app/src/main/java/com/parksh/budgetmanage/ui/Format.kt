@@ -13,7 +13,7 @@ private val numberFormat = NumberFormat.getNumberInstance(Locale.KOREA)
 fun won(amount: Long): String = numberFormat.format(amount) + "원"
 
 fun signedWon(amount: Long, type: String): String = when (type) {
-    TxType.EXPENSE -> "-" + won(amount)
+    TxType.EXPENSE, TxType.WITHDRAWAL -> "-" + won(amount)
     else -> "+" + won(amount)
 }
 
@@ -21,6 +21,7 @@ fun typeLabel(type: String): String = when (type) {
     TxType.EXPENSE -> "지출"
     TxType.REFUND -> "환불"
     TxType.INCOME -> "수입"
+    TxType.WITHDRAWAL -> "출금"
     else -> type
 }
 

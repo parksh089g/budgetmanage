@@ -49,7 +49,7 @@ import java.time.LocalDate
 @Composable
 fun EditTransactionDialog(
     initial: TransactionEntity,
-    suggestCategory: (String) -> String,
+    suggestCategory: (merchant: String, type: String) -> String,
     onDismiss: () -> Unit,
     onSave: (TransactionEntity) -> Unit,
     onDelete: (TransactionEntity) -> Unit,
@@ -80,8 +80,16 @@ fun EditTransactionDialog(
                 Text(if (isNew) "내역 추가" else "내역 수정", style = MaterialTheme.typography.headlineSmall)
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(TxType.EXPENSE, TxType.REFUND, TxType.INCOME).forEach { t ->
-                        FilterChip(selected = type == t, onClick = { type = t }, label = { Text(typeLabel(t)) })
+                    listOf(TxType.EXPENSE, TxType.REFUND, TxType.INCOME, TxType.WITHDRAWAL).forEach { t ->
+                        FilterChip(
+                            selected = type == t,
+                            onClick = {
+                                type = t
+                                val options = Categories.forWithdrawal(t == TxType.WITHDRAWAL)
+                                if (category !in options) category = suggestCategory(merchant, t)
+                            },
+                            label = { Text(typeLabel(t)) },
+                        )
                     }
                 }
 
@@ -99,7 +107,7 @@ fun EditTransactionDialog(
                     value = merchant,
                     onValueChange = {
                         merchant = it
-                        if (!categoryTouched) category = suggestCategory(it)
+                        if (!categoryTouched) category = suggestCategory(it, type)
                     },
                     label = { Text("가맹점 / 내용") },
                     singleLine = true,
@@ -107,8 +115,15 @@ fun EditTransactionDialog(
                 )
 
                 Text("카테고리", style = MaterialTheme.typography.labelLarge)
+                if (type == TxType.WITHDRAWAL) {
+                    Text(
+                        "출금은 보험·적금·충전처럼 결제가 아닌 돈의 이동이라 이번 달 지출 합계에 넣지 않아요.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Categories.all.forEach { c ->
+                    Categories.forWithdrawal(type == TxType.WITHDRAWAL).forEach { c ->
                         FilterChip(
                             selected = category == c,
                             onClick = { category = c; categoryTouched = true },

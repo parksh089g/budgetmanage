@@ -24,6 +24,7 @@ object PaymentParser {
     private val NON_PRICE_PREFIX = Regex("""누적|잔액|한도|남은|포인트|적립|캐시백|잔여|가능|총\s?사용""")
 
     private val CANCEL = Regex("""취소|환불""")
+    private val WITHDRAWAL = Regex("""출금""")
     private val APPROVAL = Regex("""승인|결제|사용|지불|이용""")
 
     /** 결제가 아니거나 아직 완료되지 않은 알림. */
@@ -55,6 +56,8 @@ object PaymentParser {
             """승인|결제|완료|취소|사용|이용|체크|신용""",
             """되었습니다|됐습니다|했습니다|합니다|입니다|감사합니다|금액""",
             """Web발신""",
+            """주식회사|㈜""",
+            """되었어요|됐어요|했어요|자동""",
         ).joinToString("|")
     )
 
@@ -76,19 +79,41 @@ object PaymentParser {
         val text = normalize(raw.fullText)
         if (EXCLUDE.containsMatchIn(text)) return null
         val isCancel = CANCEL.containsMatchIn(text)
-        if (!isCancel && !APPROVAL.containsMatchIn(text)) return null
+        val isApproval = APPROVAL.containsMatchIn(text)
+        // 승인/결제 문구 없이 '출금'만 있으면 결제가 아닌 계좌 출금으로 본다.
+        val isWithdrawal = !isCancel && !isApproval && WITHDRAWAL.containsMatchIn(text)
+        if (!isCancel && !isApproval && !isWithdrawal) return null
         val amount = findAmount(text) ?: return null
 
+        val type = when {
+            isCancel -> PaymentType.CANCEL
+            isWithdrawal -> PaymentType.WITHDRAWAL
+            else -> PaymentType.APPROVAL
+        }
         return ParsedPayment(
             amount = amount,
-            type = if (isCancel) PaymentType.CANCEL else PaymentType.APPROVAL,
-            merchant = findMerchant(text, source),
-            cardName = findCard(text, source),
+            type = type,
+            merchant = if (isWithdrawal) findWithdrawalDescription(text) else findMerchant(text, source),
+            cardName = if (isWithdrawal) source?.let { "${it.displayName} 계좌" } else findCard(text, source),
             occurredAt = findTime(text, raw.postedAt),
             sourcePackage = raw.packageName,
             sourceName = source?.displayName ?: raw.packageName,
             isFromCardIssuer = source?.isCardIssuer ?: false,
+            rawText = text,
         )
+    }
+
+    /** "카카오페이 FBS출금" → 카카오페이, "12월분 004회차" → 정기출금 12월분 004회차 */
+    private val WITHDRAWAL_COUNTERPARTY = Regex("""(?m)([^\s\d:()\[\]▶][^\s()\[\]▶]*)\s+[A-Za-z]{0,5}출금""")
+    private val INSTALLMENT = Regex("""\d{1,2}월분\s*\d+회차|\d+회차""")
+
+    internal fun findWithdrawalDescription(text: String): String? {
+        WITHDRAWAL_COUNTERPARTY.findAll(text)
+            .map { it.groupValues[1].trim() }
+            .firstOrNull { name -> name.any { it in '가'..'힣' || it.isLetter() } && !name.endsWith("님") }
+            ?.let { return it }
+        INSTALLMENT.find(text)?.let { return "정기출금 ${it.value}" }
+        return null
     }
 
     private fun normalize(s: String) = s.replace(' ', ' ').replace("\r", "")

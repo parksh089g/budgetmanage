@@ -31,7 +31,7 @@ object SourceApps {
         Source("com.kakaopay", "카카오페이", isCardIssuer = false),
         Source("com.kakao.talk", "카카오페이", isCardIssuer = false,
             accepts = { it.fullText.contains("카카오페이") || it.fullText.contains("페이") }),
-        // 광주은행 (뱅킹/카드 앱 모두 com.kjbank 또는 kr.co.kjbank 로 시작한다고 가정)
+        // 광주은행: 광주 와뱅크(com.kjbank.asb.pbanking) 등 com.kjbank 로 시작하는 앱
         Source("com.kjbank", "광주은행", isCardIssuer = true),
         Source("kr.co.kjbank", "광주은행", isCardIssuer = true),
         Source("kjbank", "광주은행", isCardIssuer = true),
@@ -44,7 +44,7 @@ object SourceApps {
         Source("com.shinhan", "신한", isCardIssuer = true),
         Source("com.hyundaicard", "현대카드", isCardIssuer = true),
         Source("com.kbcard", "KB국민카드", isCardIssuer = true),
-        Source("com.kbstar", "KB국민은행", isCardIssuer = true),
+        Source("com.kbstar", "KB국민은행", isCardIssuer = true), // KB스타뱅킹
         Source("com.lcacApp", "롯데카드", isCardIssuer = true),
         Source("com.lottecard", "롯데카드", isCardIssuer = true),
         Source("com.wooricard", "우리카드", isCardIssuer = true),

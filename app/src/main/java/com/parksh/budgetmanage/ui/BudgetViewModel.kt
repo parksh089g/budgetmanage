@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.parksh.budgetmanage.BudgetApp
 import com.parksh.budgetmanage.data.RawNotificationEntity
 import com.parksh.budgetmanage.data.TransactionEntity
+import com.parksh.budgetmanage.data.TxType
 import com.parksh.budgetmanage.parser.CategoryClassifier
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,7 +42,9 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
     fun previousMonth() = _month.update { it.minusMonths(1) }
     fun nextMonth() = _month.update { it.plusMonths(1) }
 
-    fun suggestCategory(merchant: String): String = CategoryClassifier.classify(merchant, learned.value)
+    fun suggestCategory(merchant: String, type: String): String =
+        if (type == TxType.WITHDRAWAL) CategoryClassifier.classifyWithdrawal(merchant, "", learned.value)
+        else CategoryClassifier.classifyPayment(merchant, learned.value)
 
     fun save(tx: TransactionEntity) {
         viewModelScope.launch { repository.save(tx) }

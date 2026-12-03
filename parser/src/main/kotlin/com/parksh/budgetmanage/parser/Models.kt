@@ -11,7 +11,14 @@ data class RawNotification(
         get() = listOf(title, text).filter { it.isNotBlank() }.joinToString("\n")
 }
 
-enum class PaymentType { APPROVAL, CANCEL }
+enum class PaymentType {
+    /** 카드·페이 결제 */
+    APPROVAL,
+    /** 결제 취소·환불 */
+    CANCEL,
+    /** 결제가 아닌 계좌 출금 (보험, 적금, 페이 충전, 이체 등). 지출 합계와 따로 센다. */
+    WITHDRAWAL,
+}
 
 /** 알림에서 뽑아낸 결제 정보. */
 data class ParsedPayment(
@@ -24,4 +31,6 @@ data class ParsedPayment(
     val sourceName: String,
     /** 카드사/은행/문자처럼 가맹점명이 정확한 출처인지 여부. 중복 합치기에서 우선한다. */
     val isFromCardIssuer: Boolean,
+    /** 분류에 참고할 알림 원문 */
+    val rawText: String = "",
 )
