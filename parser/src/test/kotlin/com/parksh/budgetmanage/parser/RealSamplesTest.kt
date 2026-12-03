@@ -62,6 +62,9 @@ class RealSamplesTest {
     fun `보험 출금`() {
         assertEquals("보험", CategoryClassifier.classifyWithdrawal("삼성생명", ""))
         assertEquals("저축", CategoryClassifier.classifyWithdrawal("정기적금", ""))
+        // 사용자가 회차 출금을 보험으로 고치면 다음 달 회차에도 적용된다.
+        val learned = mapOf(CategoryClassifier.merchantKey("정기출금 12월분 004회차") to "보험")
+        assertEquals("보험", CategoryClassifier.classifyWithdrawal("정기출금 1월분 005회차", "", learned))
     }
 
     @Test

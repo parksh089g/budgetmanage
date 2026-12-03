@@ -36,6 +36,8 @@ object CategoryClassifier {
     fun merchantKey(merchant: String): String =
         merchant.lowercase()
             .replace("(주)", "").replace("㈜", "").replace("주식회사", "")
+            // "정기출금 12월분 004회차" 처럼 달마다 바뀌는 부분은 빼서 같은 출금으로 본다.
+            .replace(Regex("""\d{1,2}월분|\d+회차"""), "")
             .replace(Regex("""[\s()\[\]*·.\-_]"""), "")
 
     fun classify(merchant: String?, learned: Map<String, String> = emptyMap()): String {
@@ -62,7 +64,7 @@ object CategoryClassifier {
         "보험" to listOf("보험", "생명", "화재", "손해", "라이나", "메리츠", "db손보", "현대해상", "kb손보"),
         "저축" to listOf("적금", "예금", "저축", "청약", "펀드", "증권", "투자", "isa", "연금"),
         "페이충전" to listOf("카카오페이", "네이버페이", "토스", "페이코", "페이", "충전"),
-        "정기출금" to listOf("회차", "월분", "자동이체", "cms"),
+        "정기출금" to listOf("정기출금", "회차", "월분", "자동이체", "cms"),
     )
 
     /** 계좌 출금의 카테고리. 사용자가 고친 기록이 출금 카테고리면 그것을 쓴다. */
