@@ -56,6 +56,7 @@ fun BudgetRoot(vm: BudgetViewModel) {
     var editing by remember { mutableStateOf<TransactionEntity?>(null) }
     var editingDashboard by remember { mutableStateOf(false) }
     var showBackup by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val trusted by vm.trustedPackages.collectAsStateWithLifecycle()
     val lastConnected by vm.listenerLastConnected.collectAsStateWithLifecycle()
     val toast: (String) -> Unit = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
@@ -72,7 +73,6 @@ fun BudgetRoot(vm: BudgetViewModel) {
     val dashboardSettings by vm.dashboardSettings.collectAsStateWithLifecycle()
     val rawLogs by vm.rawLogs.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
-    val context = LocalContext.current
 
     Scaffold(
         topBar = {
