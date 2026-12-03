@@ -8,7 +8,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -45,7 +47,8 @@ fun BudgetRoot(vm: BudgetViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (tab == Tab.LEDGER) "결제 가계부" else "알림 로그") },
+                title = { Text(if (tab == Tab.LEDGER) "가계부" else "알림 로그", style = MaterialTheme.typography.headlineSmall) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 actions = {
                     if (tab == Tab.LOG) {
                         TextButton(onClick = {
@@ -58,7 +61,7 @@ fun BudgetRoot(vm: BudgetViewModel) {
             )
         },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
                 Tab.entries.forEach { t ->
                     NavigationBarItem(
                         selected = tab == t,
@@ -73,11 +76,16 @@ fun BudgetRoot(vm: BudgetViewModel) {
         },
         floatingActionButton = {
             if (tab == Tab.LEDGER) {
-                FloatingActionButton(onClick = { editing = newTransaction() }) {
-                    Icon(Icons.Filled.Add, contentDescription = "내역 추가")
-                }
+                ExtendedFloatingActionButton(
+                    onClick = { editing = newTransaction() },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    text = { Text("직접 입력") },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                )
             }
         },
+        containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         Box(Modifier.padding(padding)) {
             when (tab) {
