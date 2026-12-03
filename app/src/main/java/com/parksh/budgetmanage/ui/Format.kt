@@ -1,0 +1,35 @@
+package com.parksh.budgetmanage.ui
+
+import com.parksh.budgetmanage.data.TxType
+import com.parksh.budgetmanage.parser.PaymentParser
+import java.text.NumberFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val numberFormat = NumberFormat.getNumberInstance(Locale.KOREA)
+
+fun won(amount: Long): String = numberFormat.format(amount) + "원"
+
+fun signedWon(amount: Long, type: String): String = when (type) {
+    TxType.EXPENSE -> "-" + won(amount)
+    else -> "+" + won(amount)
+}
+
+fun typeLabel(type: String): String = when (type) {
+    TxType.EXPENSE -> "지출"
+    TxType.REFUND -> "환불"
+    TxType.INCOME -> "수입"
+    else -> type
+}
+
+fun localDate(epochMillis: Long): LocalDate = Instant.ofEpochMilli(epochMillis).atZone(PaymentParser.ZONE).toLocalDate()
+
+private val dayFormatter = DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREA)
+private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.KOREA)
+private val dateTimeFormatter = DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm", Locale.KOREA)
+
+fun formatDay(date: LocalDate): String = date.format(dayFormatter)
+fun formatTime(epochMillis: Long): String = Instant.ofEpochMilli(epochMillis).atZone(PaymentParser.ZONE).format(timeFormatter)
+fun formatDateTime(epochMillis: Long): String = Instant.ofEpochMilli(epochMillis).atZone(PaymentParser.ZONE).format(dateTimeFormatter)

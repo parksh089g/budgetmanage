@@ -1,0 +1,111 @@
+package com.parksh.budgetmanage.ui
+
+import android.widget.Toast
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.parksh.budgetmanage.data.TransactionEntity
+import com.parksh.budgetmanage.data.TxType
+import com.parksh.budgetmanage.parser.Categories
+
+private enum class Tab(val label: String) { LEDGER("가계부"), LOG("알림 로그") }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BudgetRoot(vm: BudgetViewModel) {
+    var tab by rememberSaveable { mutableStateOf(Tab.LEDGER) }
+    var editing by remember { mutableStateOf<TransactionEntity?>(null) }
+    val rawLogs by vm.rawLogs.collectAsStateWithLifecycle()
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (tab == Tab.LEDGER) "결제 가계부" else "알림 로그") },
+                actions = {
+                    if (tab == Tab.LOG) {
+                        TextButton(onClick = {
+                            clipboard.setText(AnnotatedString(rawLogsAsText(rawLogs.take(50))))
+                            Toast.makeText(context, "최근 알림 ${minOf(50, rawLogs.size)}건을 복사했어요", Toast.LENGTH_SHORT).show()
+                        }) { Text("전체 복사") }
+                        TextButton(onClick = { vm.clearRawLogs() }) { Text("비우기") }
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            NavigationBar {
+                Tab.entries.forEach { t ->
+                    NavigationBarItem(
+                        selected = tab == t,
+                        onClick = { tab = t },
+                        icon = {
+                            Icon(if (t == Tab.LEDGER) Icons.Filled.Home else Icons.Filled.Notifications, contentDescription = null)
+                        },
+                        label = { Text(t.label) },
+                    )
+                }
+            }
+        },
+        floatingActionButton = {
+            if (tab == Tab.LEDGER) {
+                FloatingActionButton(onClick = { editing = newTransaction() }) {
+                    Icon(Icons.Filled.Add, contentDescription = "내역 추가")
+                }
+            }
+        },
+    ) { padding ->
+        Box(Modifier.padding(padding)) {
+            when (tab) {
+                Tab.LEDGER -> LedgerScreen(vm, onEdit = { editing = it })
+                Tab.LOG -> RawLogScreen(rawLogs, onAdd = vm::addFromRaw)
+            }
+        }
+    }
+
+    editing?.let { tx ->
+        EditTransactionDialog(
+            initial = tx,
+            suggestCategory = vm::suggestCategory,
+            onDismiss = { editing = null },
+            onSave = { vm.save(it); editing = null },
+            onDelete = { vm.delete(it); editing = null },
+        )
+    }
+}
+
+private fun newTransaction() = TransactionEntity(
+    amount = 0,
+    type = TxType.EXPENSE,
+    merchant = "",
+    category = Categories.DEFAULT,
+    cardName = null,
+    sourcePackage = null,
+    sourceName = null,
+    occurredAt = System.currentTimeMillis(),
+    isAuto = false,
+)

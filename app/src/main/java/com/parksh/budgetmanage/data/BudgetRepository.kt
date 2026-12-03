@@ -1,0 +1,171 @@
+package com.parksh.budgetmanage.data
+
+import com.parksh.budgetmanage.parser.CategoryClassifier
+import com.parksh.budgetmanage.parser.Deduplicator
+import com.parksh.budgetmanage.parser.ParsedPayment
+import com.parksh.budgetmanage.parser.PaymentParser
+import com.parksh.budgetmanage.parser.PaymentType
+import com.parksh.budgetmanage.parser.RawNotification
+import com.parksh.budgetmanage.parser.SourceApps
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.YearMonth
+
+class BudgetRepository(private val db: AppDatabase) {
+
+    private val txDao = db.transactionDao()
+    private val rawDao = db.rawNotificationDao()
+    private val merchantDao = db.merchantCategoryDao()
+
+    /** 알림이 거의 동시에 여러 개 와도 중복 판정이 꼬이지 않도록 한 번에 하나씩 처리한다. */
+    private val mutex = Mutex()
+
+    fun observeMonth(month: YearMonth): Flow<List<TransactionEntity>> {
+        val zone = PaymentParser.ZONE
+        val start = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        return txDao.observeBetween(start, end)
+    }
+
+    fun observeRawLogs(limit: Int = 300): Flow<List<RawNotificationEntity>> = rawDao.observeRecent(limit)
+
+    fun observeLearnedCategories(): Flow<List<MerchantCategoryEntity>> = merchantDao.observeAll()
+
+    /** 알림 리스너에서 호출된다. */
+    suspend fun ingest(raw: RawNotification): Unit = mutex.withLock {
+        // 같은 알림이 갱신되며 다시 올라오는 경우는 무시
+        if (rawDao.countSame(raw.packageName, raw.title, raw.text, raw.postedAt - REPOST_WINDOW_MS) > 0) return@withLock
+
+        val source = SourceApps.find(raw.packageName)
+        val trusted = SourceApps.isTrusted(raw)
+        val parsed = PaymentParser.parse(raw, source)
+
+        when {
+            parsed == null -> {
+                // 등록된 앱인데 금액이 있는 알림은 나중에 규칙을 보강할 수 있게 남긴다.
+                if (trusted && PaymentParser.hasAmount(raw.fullText)) {
+                    logRaw(raw, source?.displayName, RawStatus.UNPARSED, null)
+                }
+            }
+            !trusted -> logRaw(raw, source?.displayName, RawStatus.CANDIDATE, null)
+            else -> {
+                val (txId, isNew) = record(parsed)
+                logRaw(raw, source?.displayName, if (isNew) RawStatus.PARSED else RawStatus.DUPLICATE, txId)
+            }
+        }
+    }
+
+    /** 알림 로그 화면에서 "가계부에 추가"를 눌렀을 때. */
+    suspend fun addFromRaw(rawId: Long): Boolean = mutex.withLock {
+        val entity = rawDao.get(rawId) ?: return@withLock false
+        val raw = RawNotification(entity.packageName, entity.title, entity.text, entity.postedAt)
+        val parsed = PaymentParser.parse(raw) ?: return@withLock false
+        val (txId, _) = record(parsed)
+        rawDao.updateStatus(rawId, RawStatus.PARSED, txId)
+        true
+    }
+
+    suspend fun clearRawLogs() = rawDao.clear()
+
+    /** 수동 입력/수정 저장. 카테고리를 바꾸면 그 가맹점은 다음부터 같은 카테고리로 분류한다. */
+    suspend fun save(tx: TransactionEntity) {
+        val merchant = tx.merchant.trim()
+        val cleaned = tx.copy(merchant = merchant.ifBlank { UNKNOWN_MERCHANT })
+        if (cleaned.id == 0L) {
+            txDao.insert(cleaned)
+            if (merchant.isNotBlank()) learn(merchant, cleaned.category)
+            return
+        }
+        val old = txDao.get(cleaned.id)
+        txDao.update(cleaned)
+        if (merchant.isNotBlank() && old != null && old.category != cleaned.category) {
+            learn(merchant, cleaned.category)
+            txDao.updateAutoCategoryForMerchant(merchant, cleaned.category)
+        }
+    }
+
+    suspend fun delete(tx: TransactionEntity) = txDao.delete(tx)
+
+    private suspend fun learn(merchant: String, category: String) {
+        if (merchant == UNKNOWN_MERCHANT) return
+        val key = CategoryClassifier.merchantKey(merchant)
+        if (key.isNotEmpty()) merchantDao.upsert(MerchantCategoryEntity(key, category))
+    }
+
+    private suspend fun learnedMap(): Map<String, String> =
+        merchantDao.getAll().associate { it.merchantKey to it.category }
+
+    /** 중복이면 기존 내역에 합치고 (id, false), 새 결제면 추가하고 (id, true). */
+    private suspend fun record(parsed: ParsedPayment): Pair<Long, Boolean> {
+        val type = if (parsed.type == PaymentType.CANCEL) TxType.REFUND else TxType.EXPENSE
+        val near = txDao.findAutoNear(
+            parsed.amount, type,
+            parsed.occurredAt - Deduplicator.WINDOW_MS, parsed.occurredAt + Deduplicator.WINDOW_MS,
+        )
+        val dup = near.firstOrNull { Deduplicator.isDuplicate(it.toParsed(), parsed) }
+        if (dup != null) {
+            val merged = Deduplicator.merge(dup.toParsed(), parsed)
+            val merchant = merged.merchant ?: UNKNOWN_MERCHANT
+            val category = if (merchant != dup.merchant && dup.category == CategoryClassifier.classify(dup.merchant, learnedMap())) {
+                CategoryClassifier.classify(merchant, learnedMap())
+            } else {
+                dup.category
+            }
+            txDao.update(
+                dup.copy(
+                    merchant = merchant,
+                    cardName = merged.cardName,
+                    occurredAt = merged.occurredAt,
+                    category = category,
+                )
+            )
+            return dup.id to false
+        }
+
+        val merchant = parsed.merchant ?: UNKNOWN_MERCHANT
+        val id = txDao.insert(
+            TransactionEntity(
+                amount = parsed.amount,
+                type = type,
+                merchant = merchant,
+                category = CategoryClassifier.classify(parsed.merchant, learnedMap()),
+                cardName = parsed.cardName,
+                sourcePackage = parsed.sourcePackage,
+                sourceName = parsed.sourceName,
+                occurredAt = parsed.occurredAt,
+                isAuto = true,
+            )
+        )
+        return id to true
+    }
+
+    private suspend fun logRaw(raw: RawNotification, sourceName: String?, status: String, txId: Long?) {
+        rawDao.insert(
+            RawNotificationEntity(
+                packageName = raw.packageName,
+                sourceName = sourceName,
+                title = raw.title,
+                text = raw.text,
+                postedAt = raw.postedAt,
+                status = status,
+                transactionId = txId,
+            )
+        )
+    }
+
+    private fun TransactionEntity.toParsed() = ParsedPayment(
+        amount = amount,
+        type = if (type == TxType.REFUND) PaymentType.CANCEL else PaymentType.APPROVAL,
+        merchant = merchant.takeIf { it != UNKNOWN_MERCHANT },
+        cardName = cardName,
+        occurredAt = occurredAt,
+        sourcePackage = sourcePackage.orEmpty(),
+        sourceName = sourceName.orEmpty(),
+        isFromCardIssuer = SourceApps.find(sourcePackage)?.isCardIssuer ?: false,
+    )
+
+    companion object {
+        private const val REPOST_WINDOW_MS = 10 * 60 * 1000L
+    }
+}

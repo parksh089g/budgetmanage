@@ -1,0 +1,61 @@
+package com.parksh.budgetmanage.data
+
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+object TxType {
+    const val EXPENSE = "EXPENSE"
+    const val REFUND = "REFUND"
+    const val INCOME = "INCOME"
+}
+
+const val UNKNOWN_MERCHANT = "알 수 없음"
+
+@Entity(tableName = "transactions", indices = [Index("occurredAt"), Index("merchant")])
+data class TransactionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val amount: Long,
+    /** [TxType] */
+    val type: String,
+    val merchant: String,
+    val category: String,
+    val cardName: String?,
+    val sourcePackage: String?,
+    val sourceName: String?,
+    val occurredAt: Long,
+    val memo: String = "",
+    /** 알림에서 자동으로 기록된 내역이면 true */
+    val isAuto: Boolean,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+object RawStatus {
+    /** 파싱해서 가계부에 새로 기록함 */
+    const val PARSED = "PARSED"
+    /** 이미 기록된 결제와 같은 건이라 합침 */
+    const val DUPLICATE = "DUPLICATE"
+    /** 등록된 앱의 알림인데 결제 문구를 읽지 못함 (규칙 보강 필요) */
+    const val UNPARSED = "UNPARSED"
+    /** 등록되지 않은 앱의 결제 같은 알림 (직접 추가 가능) */
+    const val CANDIDATE = "CANDIDATE"
+}
+
+@Entity(tableName = "raw_notifications", indices = [Index("postedAt")])
+data class RawNotificationEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val packageName: String,
+    val sourceName: String?,
+    val title: String,
+    val text: String,
+    val postedAt: Long,
+    val status: String,
+    val transactionId: Long?,
+)
+
+/** 사용자가 고친 가맹점 → 카테고리 기억 */
+@Entity(tableName = "merchant_categories")
+data class MerchantCategoryEntity(
+    @PrimaryKey val merchantKey: String,
+    val category: String,
+)
