@@ -7,12 +7,16 @@ import com.parksh.budgetmanage.BudgetApp
 import com.parksh.budgetmanage.data.RawNotificationEntity
 import com.parksh.budgetmanage.data.TransactionEntity
 import com.parksh.budgetmanage.data.TxType
+import com.parksh.budgetmanage.data.DashboardSettings
+import com.parksh.budgetmanage.parser.PaymentParser
+import java.time.LocalDate
 import com.parksh.budgetmanage.parser.CategoryClassifier
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -38,6 +42,27 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
     private val learned: StateFlow<Map<String, String>> = repository.observeLearnedCategories()
         .map { list -> list.associate { it.merchantKey to it.category } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    // ---------- 대시보드 ----------
+    private val settingsStore = (app as BudgetApp).dashboardSettings
+    val dashboardSettings: StateFlow<DashboardSettings> = settingsStore.state
+
+    /** 선택 기간, 비교 기간, 최근 6개월 추이를 모두 덮는 구간의 내역 */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val dashboardTransactions: StateFlow<List<TransactionEntity>> = settingsStore.state
+        .map { it.period }
+        .distinctUntilChanged()
+        .flatMapLatest { period ->
+            val today = LocalDate.now(PaymentParser.ZONE)
+            val (start, end) = period.range(today)
+            val (prevStart, _) = period.previousRange(today)
+            val trendStart = today.withDayOfMonth(1).minusMonths(5)
+            repository.observeRange(minOf(start, prevStart, trendStart), maxOf(end, today.withDayOfMonth(1).plusMonths(1)))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun updateDashboard(transform: (DashboardSettings) -> DashboardSettings) = settingsStore.update(transform)
+    fun resetDashboard() = settingsStore.reset()
 
     fun previousMonth() = _month.update { it.minusMonths(1) }
     fun nextMonth() = _month.update { it.plusMonths(1) }

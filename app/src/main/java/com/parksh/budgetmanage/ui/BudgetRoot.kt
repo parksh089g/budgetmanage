@@ -28,18 +28,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.parksh.budgetmanage.data.TransactionEntity
 import com.parksh.budgetmanage.data.TxType
 import com.parksh.budgetmanage.parser.Categories
 
-private enum class Tab(val label: String) { LEDGER("가계부"), LOG("알림 로그") }
+private enum class Tab(val label: String, val emoji: String) {
+    LEDGER("가계부", "🧾"),
+    DASHBOARD("대시보드", "📊"),
+    LOG("알림 로그", "🔔"),
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BudgetRoot(vm: BudgetViewModel) {
     var tab by rememberSaveable { mutableStateOf(Tab.LEDGER) }
     var editing by remember { mutableStateOf<TransactionEntity?>(null) }
+    var editingDashboard by remember { mutableStateOf(false) }
+    val dashboardSettings by vm.dashboardSettings.collectAsStateWithLifecycle()
     val rawLogs by vm.rawLogs.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -47,7 +54,7 @@ fun BudgetRoot(vm: BudgetViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (tab == Tab.LEDGER) "가계부" else "알림 로그", style = MaterialTheme.typography.headlineSmall) },
+                title = { Text(tab.label, style = MaterialTheme.typography.headlineSmall) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 actions = {
                     if (tab == Tab.LOG) {
@@ -66,9 +73,7 @@ fun BudgetRoot(vm: BudgetViewModel) {
                     NavigationBarItem(
                         selected = tab == t,
                         onClick = { tab = t },
-                        icon = {
-                            Icon(if (t == Tab.LEDGER) Icons.Filled.Home else Icons.Filled.Notifications, contentDescription = null)
-                        },
+                        icon = { Text(t.emoji, fontSize = 20.sp) },
                         label = { Text(t.label) },
                     )
                 }
@@ -90,9 +95,19 @@ fun BudgetRoot(vm: BudgetViewModel) {
         Box(Modifier.padding(padding)) {
             when (tab) {
                 Tab.LEDGER -> LedgerScreen(vm, onEdit = { editing = it })
+                Tab.DASHBOARD -> DashboardScreen(vm, onEditSettings = { editingDashboard = true })
                 Tab.LOG -> RawLogScreen(rawLogs, onAdd = vm::addFromRaw)
             }
         }
+    }
+
+    if (editingDashboard) {
+        DashboardSettingsDialog(
+            settings = dashboardSettings,
+            onChange = vm::updateDashboard,
+            onReset = vm::resetDashboard,
+            onDismiss = { editingDashboard = false },
+        )
     }
 
     editing?.let { tx ->

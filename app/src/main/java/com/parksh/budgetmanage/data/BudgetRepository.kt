@@ -28,6 +28,15 @@ class BudgetRepository(private val db: AppDatabase) {
         return txDao.observeBetween(start, end)
     }
 
+    /** [from, to) 날짜 구간의 모든 내역 (대시보드용) */
+    fun observeRange(from: java.time.LocalDate, to: java.time.LocalDate): Flow<List<TransactionEntity>> {
+        val zone = PaymentParser.ZONE
+        return txDao.observeBetween(
+            from.atStartOfDay(zone).toInstant().toEpochMilli(),
+            to.atStartOfDay(zone).toInstant().toEpochMilli(),
+        )
+    }
+
     fun observeRawLogs(limit: Int = 300): Flow<List<RawNotificationEntity>> = rawDao.observeRecent(limit)
 
     fun observeLearnedCategories(): Flow<List<MerchantCategoryEntity>> = merchantDao.observeAll()
