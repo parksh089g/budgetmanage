@@ -29,7 +29,10 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,6 +66,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.parksh.budgetmanage.data.TransactionEntity
 import com.parksh.budgetmanage.data.TxType
 import com.parksh.budgetmanage.data.UNKNOWN_MERCHANT
+import com.parksh.budgetmanage.parser.CardTypes
 import com.parksh.budgetmanage.parser.Categories
 import com.parksh.budgetmanage.parser.Money
 import com.parksh.budgetmanage.parser.PaymentParser
@@ -75,7 +79,9 @@ fun EditTransactionDialog(
     initial: TransactionEntity,
     suggestCategory: (merchant: String, type: String) -> String,
     onDismiss: () -> Unit,
-    onSave: (TransactionEntity) -> Unit,
+    onSave: (tx: TransactionEntity, remember: Boolean) -> Unit,
+    recent: List<TransactionEntity> = emptyList(),
+    registeredCardTypes: Map<String, String?> = emptyMap(),
     onDelete: (TransactionEntity) -> Unit,
 ) {
     val context = LocalContext.current
@@ -93,6 +99,21 @@ fun EditTransactionDialog(
     var occurredAt by remember { mutableLongStateOf(initial.occurredAt) }
     var showMore by remember { mutableStateOf(initial.memo.isNotBlank() || Money.isForeign(initial.currency)) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var cardType by remember { mutableStateOf(initial.cardType) }
+    var cardTypeTouched by remember { mutableStateOf(initial.cardType != null) }
+    var rememberRule by remember { mutableStateOf(true) }
+    val cardNames = remember(recent, registeredCardTypes) {
+        (registeredCardTypes.keys + recent.mapNotNull { it.cardName }).filter { it.isNotBlank() }.distinct().take(8)
+    }
+    // 직접 입력할 때 예전 가맹점을 고르면 카테고리·결제수단을 자동으로 채운다.
+    val suggestions = remember(merchant, recent) {
+        if (!isNew) emptyList() else {
+            val q = merchant.trim()
+            recent.distinctBy { it.merchant }
+                .filter { q.isEmpty() || (it.merchant.contains(q, ignoreCase = true) && it.merchant != q) }
+                .take(6)
+        }
+    }
 
     val amount = Money.toMinor(amountText.ifBlank { "0" }, currency) ?: 0L
     val canSave = amount > 0 && currency.length == 3
@@ -105,9 +126,11 @@ fun EditTransactionDialog(
             merchant = merchant.trim(),
             category = category,
             cardName = cardName.trim().ifBlank { null },
+            cardType = cardType,
             memo = memo.trim(),
             occurredAt = occurredAt,
-        )
+        ),
+        rememberRule,
     )
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -170,6 +193,30 @@ fun EditTransactionDialog(
                             shape = MaterialTheme.shapes.medium,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        if (suggestions.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                if (merchant.isBlank()) "최근 쓴 곳" else "예전에 쓴 곳",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                suggestions.forEach { s ->
+                                    AssistChip(
+                                        onClick = {
+                                            merchant = s.merchant
+                                            category = s.category
+                                            categoryTouched = true
+                                            if (s.type in listOf(TxType.EXPENSE, TxType.WITHDRAWAL, TxType.INCOME) && type == TxType.EXPENSE) type = s.type
+                                            s.cardName?.let { cardName = it }
+                                            cardType = s.cardName?.let { registeredCardTypes[it] } ?: s.cardType
+                                            cardTypeTouched = cardType != null
+                                        },
+                                        label = { Text("${categoryStyle(s.category).emoji} ${s.merchant}") },
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     // 카테고리
@@ -193,7 +240,7 @@ fun EditTransactionDialog(
                         if (!isNew && merchant.isNotBlank()) {
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "바꾸면 '${merchant.trim()}'은(는) 다음부터 이 카테고리로 자동 분류돼요.",
+                                "아래 '다음부터 이대로 기록'을 켜 두면 '${merchant.trim()}'은(는) 다음부터 이 카테고리로 분류돼요.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -226,6 +273,51 @@ fun EditTransactionDialog(
                         }
                     }
 
+                    // 결제수단 · 체크/신용
+                    if (type == TxType.EXPENSE || type == TxType.REFUND) {
+                        Column {
+                            SectionLabel("결제수단")
+                            OutlinedTextField(
+                                value = cardName,
+                                onValueChange = {
+                                    cardName = it
+                                    // 등록해 둔 결제수단이면 체크/신용을 그대로 따른다.
+                                    registeredCardTypes[it.trim()]?.let { t -> cardType = t; cardTypeTouched = true }
+                                },
+                                placeholder = { Text("예: 광주카드") },
+                                singleLine = true,
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (cardNames.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    cardNames.forEach { name ->
+                                        FilterChip(
+                                            selected = cardName.trim() == name,
+                                            onClick = {
+                                                cardName = name
+                                                registeredCardTypes[name]?.let { t -> cardType = t; cardTypeTouched = true }
+                                            },
+                                            label = { Text(name) },
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("구분", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                listOf(CardTypes.CHECK to "체크카드", CardTypes.CREDIT to "신용카드", null to "모름").forEach { (value, label) ->
+                                    FilterChip(
+                                        selected = cardType == value,
+                                        onClick = { cardType = value; cardTypeTouched = true },
+                                        label = { Text(label) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // 추가 정보
                     Column {
                         Row(
@@ -236,7 +328,7 @@ fun EditTransactionDialog(
                                 .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("결제수단 · 메모 · 통화", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            Text("메모 · 통화", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                             Icon(
                                 if (showMore) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
                                 contentDescription = if (showMore) "접기" else "펼치기",
@@ -244,15 +336,6 @@ fun EditTransactionDialog(
                         }
                         if (showMore) {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                OutlinedTextField(
-                                    value = cardName,
-                                    onValueChange = { cardName = it },
-                                    label = { Text("결제수단") },
-                                    placeholder = { Text("예: 광주카드") },
-                                    singleLine = true,
-                                    shape = MaterialTheme.shapes.medium,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
                                 OutlinedTextField(
                                     value = memo,
                                     onValueChange = { memo = it },
@@ -276,6 +359,25 @@ fun EditTransactionDialog(
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
+                        }
+                    }
+
+                    // 내가 고친 내용을 규칙으로 기억할지
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable { rememberRule = !rememberRule },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = rememberRule, onCheckedChange = { rememberRule = it })
+                        Column(Modifier.weight(1f)) {
+                            Text("다음부터 이대로 기록", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "같은 가맹점은 이 이름·카테고리로, 같은 결제수단은 이 체크/신용 구분으로 자동 기록해요. 지난 자동 내역에도 적용돼요.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
 

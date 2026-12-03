@@ -33,6 +33,10 @@ data class DashboardStats(
     val daily: List<Pair<LocalDate, Long>>,
     val topMerchants: List<MerchantStat>,
     val byMethod: List<Pair<String, Long>>,
+    /** 체크카드 / 신용카드 / 그 외(페이·직접 입력·모름) 합계 */
+    val checkSpend: Long,
+    val creditSpend: Long,
+    val otherSpend: Long,
     val byWeekday: List<Pair<DayOfWeek, Long>>,
     val withdrawals: List<Pair<String, Long>>,
     val overseas: List<Pair<String, Long>>,
@@ -99,6 +103,10 @@ fun computeDashboardStats(all: List<TransactionEntity>, settings: DashboardSetti
         .filter { it.second > 0 }
         .sortedByDescending { it.second }
 
+    val checkSpend = spendTx.filter { it.first.cardType == "CHECK" }.sumOf { it.second }
+    val creditSpend = spendTx.filter { it.first.cardType == "CREDIT" }.sumOf { it.second }
+    val otherSpend = spend - checkSpend - creditSpend
+
     val byWeekday = DayOfWeek.entries.map { dow ->
         dow to spendTx.filter { localDate(it.first.occurredAt).dayOfWeek == dow }.sumOf { it.second }
     }
@@ -149,6 +157,9 @@ fun computeDashboardStats(all: List<TransactionEntity>, settings: DashboardSetti
         daily = daily,
         topMerchants = topMerchants,
         byMethod = byMethod,
+        checkSpend = checkSpend,
+        creditSpend = creditSpend,
+        otherSpend = otherSpend,
         byWeekday = byWeekday,
         withdrawals = withdrawals,
         overseas = overseas,

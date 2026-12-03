@@ -1,5 +1,6 @@
 package com.parksh.budgetmanage.data
 
+import com.parksh.budgetmanage.parser.Categories
 import com.parksh.budgetmanage.parser.CategoryClassifier
 import com.parksh.budgetmanage.parser.Deduplicator
 import com.parksh.budgetmanage.parser.ParsedPayment
@@ -17,6 +18,25 @@ class BudgetRepository(private val db: AppDatabase, private val prefs: AppPrefs)
     private val txDao = db.transactionDao()
     private val rawDao = db.rawNotificationDao()
     private val merchantDao = db.merchantCategoryDao()
+    private val paymentDao = db.paymentMethodDao()
+
+    fun observeCardNames(): Flow<List<String>> = txDao.observeCardNames()
+    fun observePaymentMethods(): Flow<List<PaymentMethodEntity>> = paymentDao.observeAll()
+    fun observeRecent(): Flow<List<TransactionEntity>> = txDao.observeRecent()
+
+    /** 결제수단을 체크/신용으로 등록하고, 같은 카드의 지난 내역에도 모두 적용한다. */
+    suspend fun setCardType(cardName: String, cardType: String?) {
+        paymentDao.upsert(PaymentMethodEntity(cardName, cardType))
+        txDao.updateCardType(cardName, cardType)
+    }
+
+    /** 등록된 결제수단이 있으면 그 구분을 우선한다. */
+    private suspend fun resolveCardType(cardName: String?, parsed: String?): String? =
+        cardName?.let { paymentDao.get(it) }?.cardType ?: parsed
+
+    /** 사용자가 정한 가맹점 규칙 (이름 바꾸기·카테고리) */
+    private suspend fun merchantRule(merchant: String?): MerchantCategoryEntity? =
+        merchant?.let { CategoryClassifier.merchantKey(it) }?.takeIf { it.isNotEmpty() }?.let { merchantDao.get(it) }
 
     /** 알림이 거의 동시에 여러 개 와도 중복 판정이 꼬이지 않도록 한 번에 하나씩 처리한다. */
     private val mutex = Mutex()
@@ -112,7 +132,7 @@ class BudgetRepository(private val db: AppDatabase, private val prefs: AppPrefs)
     // ---------- 백업 ----------
 
     suspend fun exportBackup(): BackupData =
-        BackupData(txDao.getAll(), merchantDao.getAll(), prefs.trustedPackages.value)
+        BackupData(txDao.getAll(), merchantDao.getAll(), prefs.trustedPackages.value, paymentDao.getAll())
 
     /** 백업 파일의 내역 중 지금 없는 것만 추가한다. 추가된 건수를 돌려준다. */
     suspend fun importBackup(data: BackupData): Int = mutex.withLock {
@@ -126,23 +146,39 @@ class BudgetRepository(private val db: AppDatabase, private val prefs: AppPrefs)
         val existingKeys = merchantDao.getAll().map { it.merchantKey }.toSet()
         data.learnedCategories.filter { it.merchantKey !in existingKeys }.forEach { merchantDao.upsert(it) }
         prefs.replaceTrusted(prefs.trustedPackages.value + data.trustedPackages)
+        val knownCards = paymentDao.getAll().map { it.cardName }.toSet()
+        data.paymentMethods.filter { it.cardName !in knownCards }.forEach { paymentDao.upsert(it) }
         added
     }
 
     /** 수동 입력/수정 저장. 카테고리를 바꾸면 그 가맹점은 다음부터 같은 카테고리로 분류한다. */
-    suspend fun save(tx: TransactionEntity) {
+    /**
+     * 수동 입력/수정 저장.
+     * remember 가 true 면 고친 내용을 규칙으로 기억해서 같은 가맹점·결제수단에 앞으로(그리고 지난 자동 내역에도) 적용한다.
+     */
+    suspend fun save(tx: TransactionEntity, remember: Boolean = true) {
         val merchant = tx.merchant.trim()
-        val cleaned = tx.copy(merchant = merchant.ifBlank { UNKNOWN_MERCHANT })
-        if (cleaned.id == 0L) {
-            txDao.insert(cleaned)
-            if (merchant.isNotBlank()) learn(merchant, cleaned.category)
-            return
-        }
-        val old = txDao.get(cleaned.id)
-        txDao.update(cleaned)
-        if (merchant.isNotBlank() && old != null && old.category != cleaned.category) {
+        val cardName = tx.cardName?.trim()?.ifBlank { null }
+        val cleaned = tx.copy(merchant = merchant.ifBlank { UNKNOWN_MERCHANT }, cardName = cardName)
+        val old = if (cleaned.id != 0L) txDao.get(cleaned.id) else null
+        if (cleaned.id == 0L) txDao.insert(cleaned) else txDao.update(cleaned)
+        if (!remember) return
+
+        if (merchant.isNotBlank() && merchant != UNKNOWN_MERCHANT) {
             learn(merchant, cleaned.category)
-            txDao.updateAutoCategoryForMerchant(merchant, cleaned.category)
+            // 알림 속 이름을 바꿨으면, 다음부터 그 이름이 오면 바꾼 이름으로 기록한다.
+            val renamedFrom = old?.merchant?.takeIf { it != merchant && it != UNKNOWN_MERCHANT }
+            if (renamedFrom != null) {
+                val key = CategoryClassifier.merchantKey(renamedFrom)
+                if (key.isNotEmpty()) merchantDao.upsert(MerchantCategoryEntity(key, cleaned.category, displayName = merchant))
+                txDao.renameAutoMerchant(renamedFrom, merchant)
+            }
+            if (old == null || old.category != cleaned.category || renamedFrom != null) {
+                txDao.updateAutoCategoryForMerchant(merchant, cleaned.category)
+            }
+        }
+        if (cardName != null && cleaned.cardType != null && cleaned.cardType != old?.cardType) {
+            setCardType(cardName, cleaned.cardType)
         }
     }
 
@@ -156,7 +192,9 @@ class BudgetRepository(private val db: AppDatabase, private val prefs: AppPrefs)
     private suspend fun learn(merchant: String, category: String) {
         if (merchant == UNKNOWN_MERCHANT) return
         val key = CategoryClassifier.merchantKey(merchant)
-        if (key.isNotEmpty()) merchantDao.upsert(MerchantCategoryEntity(key, category))
+        if (key.isEmpty()) return
+        val existing = merchantDao.get(key)
+        merchantDao.upsert(MerchantCategoryEntity(key, category, displayName = existing?.displayName))
     }
 
     private suspend fun learnedMap(): Map<String, String> =
@@ -190,7 +228,8 @@ class BudgetRepository(private val db: AppDatabase, private val prefs: AppPrefs)
         val dup = near.firstOrNull { Deduplicator.isDuplicate(it.toParsed(), parsed) }
         if (dup != null) {
             val merged = Deduplicator.merge(dup.toParsed(), parsed)
-            val merchant = merged.merchant ?: UNKNOWN_MERCHANT
+            val mergedRule = merchantRule(merged.merchant)
+            val merchant = mergedRule?.displayName ?: merged.merchant ?: UNKNOWN_MERCHANT
             val category = if (type != TxType.WITHDRAWAL && merchant != dup.merchant &&
                 dup.category == CategoryClassifier.classifyPayment(dup.merchant, learnedMap())
             ) {
@@ -202,15 +241,20 @@ class BudgetRepository(private val db: AppDatabase, private val prefs: AppPrefs)
                 dup.copy(
                     merchant = merchant,
                     cardName = merged.cardName,
+                    cardType = resolveCardType(merged.cardName, merged.cardType ?: dup.cardType),
                     occurredAt = merged.occurredAt,
-                    category = category,
+                    category = if (mergedRule != null && mergedRule.category in categoriesForType(type)) mergedRule.category else category,
                 )
             )
             return dup.id to false
         }
 
-        val merchant = parsed.merchant ?: if (type == TxType.INCOME) "입금" else UNKNOWN_MERCHANT
-        val category = if (type == TxType.WITHDRAWAL) {
+        // 사용자가 정해 둔 가맹점 규칙이 있으면 그 이름과 카테고리를 우선한다.
+        val rule = merchantRule(parsed.merchant)
+        val merchant = rule?.displayName ?: parsed.merchant ?: if (type == TxType.INCOME) "입금" else UNKNOWN_MERCHANT
+        val category = if (rule != null && rule.category in categoriesForType(type)) {
+            rule.category
+        } else if (type == TxType.WITHDRAWAL) {
             CategoryClassifier.classifyWithdrawal(parsed.merchant, parsed.rawText, learnedMap())
         } else if (type == TxType.INCOME) {
             CategoryClassifier.classifyIncome(parsed.merchant, parsed.rawText, learnedMap())
@@ -224,6 +268,7 @@ class BudgetRepository(private val db: AppDatabase, private val prefs: AppPrefs)
                 merchant = merchant,
                 category = category,
                 cardName = parsed.cardName,
+                cardType = resolveCardType(parsed.cardName, parsed.cardType),
                 sourcePackage = parsed.sourcePackage,
                 sourceName = parsed.sourceName,
                 occurredAt = parsed.occurredAt,
@@ -263,7 +308,14 @@ class BudgetRepository(private val db: AppDatabase, private val prefs: AppPrefs)
         sourceName = sourceName.orEmpty(),
         isFromCardIssuer = SourceApps.find(sourcePackage)?.isCardIssuer ?: false,
         currency = currency,
+        cardType = cardType,
     )
+
+    private fun categoriesForType(type: String): List<String> = when (type) {
+        TxType.WITHDRAWAL -> Categories.withdrawal
+        TxType.INCOME -> Categories.income
+        else -> Categories.all
+    }
 
     companion object {
         private const val REPOST_WINDOW_MS = 10 * 60 * 1000L

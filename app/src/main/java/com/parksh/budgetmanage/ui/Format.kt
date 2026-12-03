@@ -26,6 +26,12 @@ fun categoriesFor(type: String): List<String> = when (type) {
     else -> Categories.all
 }
 
+fun cardTypeLabel(cardType: String?): String? = when (cardType) {
+    "CHECK" -> "체크"
+    "CREDIT" -> "신용"
+    else -> null
+}
+
 fun typeLabel(type: String): String = when (type) {
     TxType.EXPENSE -> "지출"
     TxType.REFUND -> "환불"

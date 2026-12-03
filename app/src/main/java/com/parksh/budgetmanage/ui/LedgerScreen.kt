@@ -473,7 +473,7 @@ private fun TransactionRow(tx: TransactionEntity, onClick: () -> Unit, approxKrw
             val details = buildList {
                 add(formatTime(tx.occurredAt))
                 add(tx.category)
-                tx.cardName?.let { add(it) }
+                tx.cardName?.let { add(it + (cardTypeLabel(tx.cardType)?.let { t -> " ($t)" } ?: "")) }
             }
             Text(
                 details.joinToString(" · "),

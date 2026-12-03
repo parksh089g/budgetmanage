@@ -44,6 +44,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.input.KeyboardType
 import com.parksh.budgetmanage.parser.Money
+import com.parksh.budgetmanage.parser.CardTypes
+import androidx.compose.material3.FilterChip
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -76,6 +78,8 @@ fun BudgetRoot(vm: BudgetViewModel) {
     val scope = rememberCoroutineScope()
     val recordDeposits by vm.recordDeposits.collectAsStateWithLifecycle()
     val appLock by vm.appLock.collectAsStateWithLifecycle()
+    val paymentMethods by vm.paymentMethods.collectAsStateWithLifecycle()
+    val recentTransactions by vm.recentTransactions.collectAsStateWithLifecycle()
     val budgetAlerts by vm.budgetAlerts.collectAsStateWithLifecycle()
     val rates by vm.exchangeRates.collectAsStateWithLifecycle()
     val monthTransactions by vm.transactions.collectAsStateWithLifecycle()
@@ -183,6 +187,31 @@ fun BudgetRoot(vm: BudgetViewModel) {
                     }
 
                     HorizontalDivider()
+                    Text("결제수단 (체크/신용)", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "카드마다 한 번만 정해 두면 지난 내역과 앞으로 들어오는 내역에 모두 적용돼요. 알림에 '체크'·'신용'이 적혀 있으면 자동으로 구분해요.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (paymentMethods.isEmpty()) {
+                        Text("아직 기록된 결제수단이 없어요", style = MaterialTheme.typography.bodySmall)
+                    }
+                    paymentMethods.forEach { (name, type) ->
+                        Column {
+                            Text(name, style = MaterialTheme.typography.bodyMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(CardTypes.CHECK to "체크", CardTypes.CREDIT to "신용").forEach { (value, label) ->
+                                    FilterChip(
+                                        selected = type == value,
+                                        onClick = { vm.setCardType(name, if (type == value) null else value) },
+                                        label = { Text(label) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
                     Text("보안 · 알림", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                     SettingSwitch(
                         title = "앱 잠금 (지문)",
@@ -266,7 +295,9 @@ fun BudgetRoot(vm: BudgetViewModel) {
             initial = tx,
             suggestCategory = vm::suggestCategory,
             onDismiss = { editing = null },
-            onSave = { vm.save(it); editing = null },
+            onSave = { t, rememberRule -> vm.save(t, rememberRule); editing = null },
+            recent = recentTransactions,
+            registeredCardTypes = paymentMethods.filterValues { it != null },
             onDelete = { tx ->
                 vm.delete(tx)
                 editing = null

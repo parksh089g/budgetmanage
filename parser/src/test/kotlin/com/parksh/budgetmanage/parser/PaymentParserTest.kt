@@ -118,4 +118,11 @@ class PaymentParserTest {
         assertEquals("급여", CategoryClassifier.classifyIncome(p.merchant, p.rawText))
         assertNull(PaymentParser.parse(raw("com.kbstar.kbbank", "알림", "입금 예정 금액 10,000원")))
     }
+
+    @Test
+    fun `체크 신용 구분`() {
+        assertEquals(CardTypes.CHECK, PaymentParser.parse(raw("com.kjbank.smart", "광주은행", "[광주은행] 체크카드 승인 8,500원 12/03 12:10 김밥천국"))?.cardType)
+        assertEquals(CardTypes.CREDIT, PaymentParser.parse(raw("com.shcard.smartpay", "신한카드", "신한카드(1234) 신용 승인 12,000원 12/03 12:10 GS25"))?.cardType)
+        assertNull(PaymentParser.parse(raw("com.samsung.android.messaging", "1588", "[Web발신]\n광주카드(1*2*)승인\n12,340원 일시불\n12/03 19:30\n스타벅스"))?.cardType)
+    }
 }

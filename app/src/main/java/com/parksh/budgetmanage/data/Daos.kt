@@ -38,6 +38,19 @@ interface TransactionDao {
     )
     suspend fun sumSpend(start: Long, end: Long, includeWithdrawals: Int): Long
 
+    @Query("SELECT DISTINCT cardName FROM transactions WHERE cardName IS NOT NULL AND cardName != '' ORDER BY cardName")
+    fun observeCardNames(): Flow<List<String>>
+
+    @Query("UPDATE transactions SET cardType = :cardType WHERE cardName = :cardName")
+    suspend fun updateCardType(cardName: String, cardType: String?)
+
+    @Query("UPDATE transactions SET merchant = :newName WHERE merchant = :oldName AND isAuto = 1")
+    suspend fun renameAutoMerchant(oldName: String, newName: String)
+
+    /** 직접 입력 자동완성용 최근 내역 */
+    @Query("SELECT * FROM transactions WHERE merchant != '알 수 없음' ORDER BY occurredAt DESC LIMIT 400")
+    fun observeRecent(): Flow<List<TransactionEntity>>
+
     @Query("SELECT * FROM transactions ORDER BY occurredAt")
     suspend fun getAll(): List<TransactionEntity>
 
@@ -85,4 +98,22 @@ interface MerchantCategoryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: MerchantCategoryEntity)
+
+    @Query("SELECT * FROM merchant_categories WHERE merchantKey = :key")
+    suspend fun get(key: String): MerchantCategoryEntity?
+}
+
+@Dao
+interface PaymentMethodDao {
+    @Query("SELECT * FROM payment_methods")
+    fun observeAll(): Flow<List<PaymentMethodEntity>>
+
+    @Query("SELECT * FROM payment_methods")
+    suspend fun getAll(): List<PaymentMethodEntity>
+
+    @Query("SELECT * FROM payment_methods WHERE cardName = :cardName")
+    suspend fun get(cardName: String): PaymentMethodEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: PaymentMethodEntity)
 }

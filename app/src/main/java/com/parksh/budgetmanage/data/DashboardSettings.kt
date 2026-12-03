@@ -45,7 +45,7 @@ enum class DashboardWidget(val title: String, val description: String, val defau
     TREND("월별 추이", "최근 6개월 지출 막대 그래프", true),
     DAILY("일별 지출", "기간 안의 날짜별 지출", false),
     TOP_MERCHANTS("많이 쓴 곳", "지출이 큰 가맹점 Top 5", true),
-    PAYMENT_METHOD("결제수단별", "카드·페이별 지출 합계", false),
+    PAYMENT_METHOD("결제수단별", "체크·신용 합계와 카드·페이별 지출", true),
     WEEKDAY("요일별", "요일별 지출 합계", false),
     WITHDRAWAL("출금 요약", "보험·적금·충전 등 결제가 아닌 출금", true),
     OVERSEAS("해외 결제", "외화 결제 통화별 합계", false),
