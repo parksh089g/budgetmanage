@@ -12,7 +12,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.YearMonth
 
-class BudgetRepository(private val db: AppDatabase) {
+class BudgetRepository(private val db: AppDatabase, private val prefs: AppPrefs) {
 
     private val txDao = db.transactionDao()
     private val rawDao = db.rawNotificationDao()
@@ -47,7 +47,9 @@ class BudgetRepository(private val db: AppDatabase) {
         if (rawDao.countSame(raw.packageName, raw.title, raw.text, raw.postedAt - REPOST_WINDOW_MS) > 0) return@withLock
 
         val source = SourceApps.find(raw.packageName)
-        val trusted = SourceApps.isTrusted(raw)
+        purgeOldLogsIfNeeded(raw.postedAt)
+        // 기본 목록에 있거나, 사용자가 '항상 기록'으로 지정한 앱
+        val trusted = SourceApps.isTrusted(raw) || raw.packageName in prefs.trustedPackages.value
         val parsed = PaymentParser.parse(raw, source)
 
         when {
@@ -76,6 +78,43 @@ class BudgetRepository(private val db: AppDatabase) {
     }
 
     suspend fun clearRawLogs() = rawDao.clear()
+
+    /** 미등록 앱을 '항상 기록'으로 지정하고, 그 앱의 지난 후보 알림도 가계부에 넣는다. */
+    suspend fun trustApp(packageName: String): Int {
+        prefs.trust(packageName)
+        return rawDao.candidateIds(packageName).count { addFromRaw(it) }
+    }
+
+    fun untrustApp(packageName: String) = prefs.untrust(packageName)
+
+    private var lastPurge = 0L
+
+    /** 알림 원문 로그는 90일만 보관한다. 하루에 한 번만 정리한다. */
+    private suspend fun purgeOldLogsIfNeeded(now: Long) {
+        if (now - lastPurge < DAY_MS) return
+        lastPurge = now
+        rawDao.deleteBefore(now - LOG_RETENTION_MS)
+    }
+
+    // ---------- 백업 ----------
+
+    suspend fun exportBackup(): BackupData =
+        BackupData(txDao.getAll(), merchantDao.getAll(), prefs.trustedPackages.value)
+
+    /** 백업 파일의 내역 중 지금 없는 것만 추가한다. 추가된 건수를 돌려준다. */
+    suspend fun importBackup(data: BackupData): Int = mutex.withLock {
+        var added = 0
+        data.transactions.forEach { t ->
+            if (txDao.countSame(t.occurredAt, t.amount, t.type, t.merchant) == 0) {
+                txDao.insert(t.copy(id = 0))
+                added++
+            }
+        }
+        val existingKeys = merchantDao.getAll().map { it.merchantKey }.toSet()
+        data.learnedCategories.filter { it.merchantKey !in existingKeys }.forEach { merchantDao.upsert(it) }
+        prefs.replaceTrusted(prefs.trustedPackages.value + data.trustedPackages)
+        added
+    }
 
     /** 수동 입력/수정 저장. 카테고리를 바꾸면 그 가맹점은 다음부터 같은 카테고리로 분류한다. */
     suspend fun save(tx: TransactionEntity) {
@@ -206,5 +245,7 @@ class BudgetRepository(private val db: AppDatabase) {
 
     companion object {
         private const val REPOST_WINDOW_MS = 10 * 60 * 1000L
+        private const val DAY_MS = 24 * 60 * 60 * 1000L
+        private const val LOG_RETENTION_MS = 90 * DAY_MS
     }
 }

@@ -11,6 +11,10 @@ import com.parksh.budgetmanage.data.DashboardSettings
 import com.parksh.budgetmanage.parser.PaymentParser
 import java.time.LocalDate
 import com.parksh.budgetmanage.parser.CategoryClassifier
+import android.net.Uri
+import com.parksh.budgetmanage.data.BackupCodec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -63,6 +67,61 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateDashboard(transform: (DashboardSettings) -> DashboardSettings) = settingsStore.update(transform)
     fun resetDashboard() = settingsStore.reset()
+
+    // ---------- 앱 설정 · 백업 ----------
+    private val prefs = (app as BudgetApp).prefs
+    val trustedPackages: StateFlow<Set<String>> = prefs.trustedPackages
+    val listenerLastConnected: StateFlow<Long> = prefs.lastConnected
+
+    fun trustApp(packageName: String, onDone: (Int) -> Unit) {
+        viewModelScope.launch { onDone(repository.trustApp(packageName)) }
+    }
+
+    fun untrustApp(packageName: String) = repository.untrustApp(packageName)
+
+    private val resolver get() = getApplication<Application>().contentResolver
+
+    fun exportBackup(uri: Uri, onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            val msg = runCatching {
+                val data = repository.exportBackup()
+                withContext(Dispatchers.IO) {
+                    resolver.openOutputStream(uri)!!.use { it.write(BackupCodec.toJson(data).toByteArray()) }
+                }
+                "내역 ${data.transactions.size}건을 백업했어요"
+            }.getOrElse { "백업 실패: ${it.message}" }
+            onResult(msg)
+        }
+    }
+
+    fun exportCsv(uri: Uri, onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            val msg = runCatching {
+                val data = repository.exportBackup()
+                withContext(Dispatchers.IO) {
+                    resolver.openOutputStream(uri)!!.use {
+                        it.write(BackupCodec.toCsv(data.transactions, ::formatDateTime).toByteArray())
+                    }
+                }
+                "내역 ${data.transactions.size}건을 CSV로 저장했어요"
+            }.getOrElse { "CSV 저장 실패: ${it.message}" }
+            onResult(msg)
+        }
+    }
+
+    fun importBackup(uri: Uri, onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            val msg = runCatching {
+                val text = withContext(Dispatchers.IO) {
+                    resolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+                }
+                val data = withContext(Dispatchers.Default) { BackupCodec.fromJson(text) }
+                val added = repository.importBackup(data)
+                "백업에서 ${added}건을 불러왔어요 (이미 있는 ${data.transactions.size - added}건은 건너뜀)"
+            }.getOrElse { "불러오기 실패: ${it.message}" }
+            onResult(msg)
+        }
+    }
 
     fun previousMonth() = _month.update { it.minusMonths(1) }
     fun nextMonth() = _month.update { it.plusMonths(1) }

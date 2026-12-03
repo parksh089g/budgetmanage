@@ -1,6 +1,7 @@
 package com.parksh.budgetmanage.notification
 
 import android.app.Notification
+import android.content.ComponentName
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -44,6 +45,18 @@ class PaymentNotificationListener : NotificationListenerService() {
         // 숫자가 하나도 없으면 금액이 있을 수 없으니 바로 버린다.
         if ((title + body).none { it.isDigit() }) return null
         return RawNotification(sbn.packageName, title, body, sbn.postTime)
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        (application as BudgetApp).prefs.markConnected()
+    }
+
+    /** 삼성 절전 등으로 연결이 끊기면 다시 붙여 달라고 시스템에 요청한다. */
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        runCatching { requestRebind(ComponentName(this, PaymentNotificationListener::class.java)) }
+            .onFailure { Log.w(TAG, "재연결 요청 실패", it) }
     }
 
     override fun onDestroy() {

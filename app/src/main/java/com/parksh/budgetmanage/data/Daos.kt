@@ -28,6 +28,12 @@ interface TransactionDao {
     @Delete
     suspend fun delete(tx: TransactionEntity)
 
+    @Query("SELECT * FROM transactions ORDER BY occurredAt")
+    suspend fun getAll(): List<TransactionEntity>
+
+    @Query("SELECT COUNT(*) FROM transactions WHERE occurredAt = :occurredAt AND amount = :amount AND type = :type AND merchant = :merchant")
+    suspend fun countSame(occurredAt: Long, amount: Long, type: String, merchant: String): Int
+
     @Query("UPDATE transactions SET category = :category WHERE merchant = :merchant AND isAuto = 1")
     suspend fun updateAutoCategoryForMerchant(merchant: String, category: String)
 }
@@ -48,6 +54,12 @@ interface RawNotificationDao {
 
     @Query("UPDATE raw_notifications SET status = :status, transactionId = :txId WHERE id = :id")
     suspend fun updateStatus(id: Long, status: String, txId: Long?)
+
+    @Query("SELECT id FROM raw_notifications WHERE packageName = :pkg AND status = 'CANDIDATE'")
+    suspend fun candidateIds(pkg: String): List<Long>
+
+    @Query("DELETE FROM raw_notifications WHERE postedAt < :before")
+    suspend fun deleteBefore(before: Long)
 
     @Query("DELETE FROM raw_notifications")
     suspend fun clear()
