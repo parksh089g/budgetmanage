@@ -28,6 +28,16 @@ interface TransactionDao {
     @Delete
     suspend fun delete(tx: TransactionEntity)
 
+    @Query(
+        """SELECT COALESCE(SUM(CASE
+            WHEN type = 'EXPENSE' THEN amount
+            WHEN type = 'REFUND' THEN -amount
+            WHEN type = 'WITHDRAWAL' AND :includeWithdrawals = 1 THEN amount
+            ELSE 0 END), 0)
+        FROM transactions WHERE currency = 'KRW' AND occurredAt >= :start AND occurredAt < :end"""
+    )
+    suspend fun sumSpend(start: Long, end: Long, includeWithdrawals: Int): Long
+
     @Query("SELECT * FROM transactions ORDER BY occurredAt")
     suspend fun getAll(): List<TransactionEntity>
 

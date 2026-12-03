@@ -65,7 +65,17 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun updateDashboard(transform: (DashboardSettings) -> DashboardSettings) = settingsStore.update(transform)
+    fun updateDashboard(transform: (DashboardSettings) -> DashboardSettings) {
+        settingsStore.update(transform)
+        changed()
+    }
+
+    private fun changed() = (getApplication<Application>() as BudgetApp).onLedgerChanged()
+
+    val appLock: StateFlow<Boolean> = (app as BudgetApp).prefs.appLock
+    fun setAppLock(value: Boolean) = (getApplication<Application>() as BudgetApp).prefs.setAppLock(value)
+    val budgetAlerts: StateFlow<Boolean> = (app as BudgetApp).prefs.budgetAlerts
+    fun setBudgetAlerts(value: Boolean) = (getApplication<Application>() as BudgetApp).prefs.setBudgetAlerts(value)
     fun resetDashboard() = settingsStore.reset()
 
     // ---------- 앱 설정 · 백업 ----------
@@ -74,7 +84,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
     val listenerLastConnected: StateFlow<Long> = prefs.lastConnected
 
     fun trustApp(packageName: String, onDone: (Int) -> Unit) {
-        viewModelScope.launch { onDone(repository.trustApp(packageName)) }
+        viewModelScope.launch { onDone(repository.trustApp(packageName)); changed() }
     }
 
     fun untrustApp(packageName: String) = repository.untrustApp(packageName)
@@ -86,7 +96,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
     fun setRate(currency: String, rate: Double?) = prefs.setRate(currency, rate)
 
     fun restore(tx: TransactionEntity) {
-        viewModelScope.launch { repository.restore(tx) }
+        viewModelScope.launch { repository.restore(tx); changed() }
     }
 
     private val resolver get() = getApplication<Application>().contentResolver
@@ -127,6 +137,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val data = withContext(Dispatchers.Default) { BackupCodec.fromJson(text) }
                 val added = repository.importBackup(data)
+                changed()
                 "백업에서 ${added}건을 불러왔어요 (이미 있는 ${data.transactions.size - added}건은 건너뜀)"
             }.getOrElse { "불러오기 실패: ${it.message}" }
             onResult(msg)
@@ -144,15 +155,15 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     fun save(tx: TransactionEntity) {
-        viewModelScope.launch { repository.save(tx) }
+        viewModelScope.launch { repository.save(tx); changed() }
     }
 
     fun delete(tx: TransactionEntity) {
-        viewModelScope.launch { repository.delete(tx) }
+        viewModelScope.launch { repository.delete(tx); changed() }
     }
 
     fun addFromRaw(rawId: Long) {
-        viewModelScope.launch { repository.addFromRaw(rawId) }
+        viewModelScope.launch { repository.addFromRaw(rawId); changed() }
     }
 
     fun clearRawLogs() {

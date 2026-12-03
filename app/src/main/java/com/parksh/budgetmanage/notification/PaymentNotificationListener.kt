@@ -30,6 +30,7 @@ class PaymentNotificationListener : NotificationListenerService() {
         val repository = (application as BudgetApp).repository
         scope.launch {
             runCatching { repository.ingest(raw) }
+                .onSuccess { (application as BudgetApp).onLedgerChanged() }
                 .onFailure { Log.w(TAG, "알림 처리 실패: ${sbn.packageName}", it) }
         }
     }

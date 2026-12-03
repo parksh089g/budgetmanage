@@ -5,6 +5,8 @@
     <!-- 이 앱은 외부 통신을 하지 않는다. 라이브러리가 인터넷 권한을 끼워 넣어도 빼 버린다. -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+    <!-- 예산 초과 알림 (폰 안에서만 띄우는 알림) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".BudgetApp"
@@ -35,5 +37,33 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <!-- 홈 화면 위젯 -->
+        <receiver
+            android:name=".widget.HomeSpendWidget"
+            android:exported="false"
+            android:label="@string/widget_home_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_home" />
+        </receiver>
+
+        <!-- 갤럭시 Z 플립 커버 화면(Flex Window) 위젯 -->
+        <receiver
+            android:name=".widget.CoverSpendWidget"
+            android:exported="false"
+            android:label="@string/widget_cover_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_cover" />
+            <meta-data
+                android:name="com.samsung.android.appwidget.provider"
+                android:resource="@xml/samsung_widget_cover" />
+        </receiver>
     </application>
 </manifest>

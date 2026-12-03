@@ -75,6 +75,8 @@ fun BudgetRoot(vm: BudgetViewModel) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val recordDeposits by vm.recordDeposits.collectAsStateWithLifecycle()
+    val appLock by vm.appLock.collectAsStateWithLifecycle()
+    val budgetAlerts by vm.budgetAlerts.collectAsStateWithLifecycle()
     val rates by vm.exchangeRates.collectAsStateWithLifecycle()
     val monthTransactions by vm.transactions.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -181,6 +183,27 @@ fun BudgetRoot(vm: BudgetViewModel) {
                     }
 
                     HorizontalDivider()
+                    Text("보안 · 알림", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    SettingSwitch(
+                        title = "앱 잠금 (지문)",
+                        description = "앱을 열 때 지문이나 화면 잠금으로 확인해요",
+                        checked = appLock,
+                        onCheckedChange = { on ->
+                            if (on && !com.parksh.budgetmanage.MainActivity.canLock(context)) {
+                                toast("폰 설정에서 지문이나 화면 잠금을 먼저 등록해 주세요")
+                            } else {
+                                vm.setAppLock(on)
+                            }
+                        },
+                    )
+                    SettingSwitch(
+                        title = "예산 알림",
+                        description = "대시보드에서 정한 월 예산의 80%, 100%를 넘으면 알려 줘요",
+                        checked = budgetAlerts,
+                        onCheckedChange = vm::setBudgetAlerts,
+                    )
+
+                    HorizontalDivider()
                     Text("해외 결제 환율 (1단위당 원)", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                     Text(
                         "직접 넣은 환율로만 원화를 어림해 보여 줘요. 인터넷으로 환율을 가져오지 않아요.",
@@ -271,3 +294,14 @@ private fun newTransaction() = TransactionEntity(
     occurredAt = System.currentTimeMillis(),
     isAuto = false,
 )
+
+@Composable
+private fun SettingSwitch(title: String, description: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}

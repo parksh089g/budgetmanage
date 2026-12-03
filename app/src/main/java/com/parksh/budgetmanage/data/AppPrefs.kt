@@ -42,6 +42,33 @@ class AppPrefs(context: Context) {
             parts[0] to rate
         }.toMap()
 
+    private val _appLock = MutableStateFlow(prefs.getBoolean(KEY_APP_LOCK, false))
+    val appLock: StateFlow<Boolean> = _appLock.asStateFlow()
+    fun setAppLock(value: Boolean) {
+        prefs.edit().putBoolean(KEY_APP_LOCK, value).apply()
+        _appLock.value = value
+    }
+
+    private val _budgetAlerts = MutableStateFlow(prefs.getBoolean(KEY_BUDGET_ALERTS, true))
+    val budgetAlerts: StateFlow<Boolean> = _budgetAlerts.asStateFlow()
+    fun setBudgetAlerts(value: Boolean) {
+        prefs.edit().putBoolean(KEY_BUDGET_ALERTS, value).apply()
+        _budgetAlerts.value = value
+    }
+
+    /** 이 달·단계의 예산 알림을 처음 보내는 거면 true */
+    @Synchronized
+    fun markBudgetAlerted(key: String): Boolean {
+        val sent = prefs.getStringSet(KEY_ALERTED, emptySet()).orEmpty()
+        if (key in sent) return false
+        prefs.edit().putStringSet(KEY_ALERTED, sent + key).apply()
+        return true
+    }
+
+    var notificationPermissionAsked: Boolean
+        get() = prefs.getBoolean(KEY_NOTIF_ASKED, false)
+        set(value) = prefs.edit().putBoolean(KEY_NOTIF_ASKED, value).apply()
+
     fun trust(packageName: String) = setTrusted(_trusted.value + packageName)
     fun untrust(packageName: String) = setTrusted(_trusted.value - packageName)
 
@@ -61,6 +88,10 @@ class AppPrefs(context: Context) {
         private const val KEY_TRUSTED = "trusted_packages"
         private const val KEY_LAST_CONNECTED = "listener_last_connected"
         private const val KEY_DEPOSITS = "record_deposits"
+        private const val KEY_APP_LOCK = "app_lock"
+        private const val KEY_BUDGET_ALERTS = "budget_alerts"
+        private const val KEY_ALERTED = "budget_alerted"
+        private const val KEY_NOTIF_ASKED = "notification_permission_asked"
         private const val KEY_RATES = "exchange_rates"
     }
 }

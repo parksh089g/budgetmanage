@@ -2,4 +2,7 @@
 <resources>
     <string name="app_name">결제 가계부</string>
     <string name="listener_label">결제 가계부 알림 읽기</string>
+    <string name="widget_home_label">이번 달 지출</string>
+    <string name="widget_cover_label">이번 달 지출 (커버 화면)</string>
+    <string name="widget_description">이번 달·오늘 지출과 예산</string>
 </resources>

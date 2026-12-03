@@ -37,6 +37,16 @@ class BudgetRepository(private val db: AppDatabase, private val prefs: AppPrefs)
         )
     }
 
+    /** [from, to) 원화 지출 합계 (환불 차감, 출금은 선택) */
+    suspend fun spendBetween(from: java.time.LocalDate, to: java.time.LocalDate, includeWithdrawals: Boolean): Long {
+        val zone = PaymentParser.ZONE
+        return txDao.sumSpend(
+            from.atStartOfDay(zone).toInstant().toEpochMilli(),
+            to.atStartOfDay(zone).toInstant().toEpochMilli(),
+            if (includeWithdrawals) 1 else 0,
+        )
+    }
+
     fun observeRawLogs(limit: Int = 300): Flow<List<RawNotificationEntity>> = rawDao.observeRecent(limit)
 
     fun observeLearnedCategories(): Flow<List<MerchantCategoryEntity>> = merchantDao.observeAll()
